@@ -1,20 +1,9 @@
-import React, { useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
+import { Zap, Flame, ChevronRight } from 'lucide-react'
+import { EngagementMilestones, GameState } from '../types/game'
 import { useTelegram } from '../hooks/useTelegram'
-import {
-  Zap,
-  Coins,
-  Battery,
-  Trophy,
-  Flame,
-  Star,
-  Target,
-  ChevronRight,
-  CheckCircle,
-} from 'lucide-react'
-import { GameState, DailyTask } from '../types/game'
-import { apiService } from '../services/api'
 
 interface HomeScreenProps {
   gameState: GameState
@@ -22,261 +11,214 @@ interface HomeScreenProps {
   onQuestClaimed?: () => void
 }
 
-const HomeScreen: React.FC<HomeScreenProps> = ({ gameState, onTap, onQuestClaimed }) => {
-  const { user, hapticFeedback, notificationFeedback } = useTelegram()
-  const [isTapping, setIsTapping] = useState(false)
-  const [tapCount, setTapCount] = useState(0)
-  const [claimingId, setClaimingId] = useState<string | null>(null)
+function reducedMotion() {
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches
+}
 
-  const engagement = gameState.engagement
-  const streak = engagement?.streak
-  const xp = engagement?.xp
-  const milestones = engagement?.milestones
-  const questInfo = engagement?.quests
-  const primaryQuests = questInfo?.quests.filter((q) => q.isPrimary) ?? gameState.dailyTasks.filter((q) => q.isPrimary !== false).slice(0, 3)
+function useTick(value: number) {
+  const [shown, setShown] = useState(value)
+  useEffect(() => {
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    if (reduced || shown === value) {
+      setShown(value)
+      return
+    }
+    const from = shown
+    const start = performance.now()
+    let frame = 0
+    const step = (now: number) => {
+      const t = Math.min(1, (now - start) / 280)
+      setShown(Math.round(from + (value - from) * t))
+      if (t < 1) frame = requestAnimationFrame(step)
+    }
+    frame = requestAnimationFrame(step)
+    return () => cancelAnimationFrame(frame)
+  }, [value])
+  return shown
+}
+
+function milestoneFromLifetime(lifetime: number, milestones: EngagementMilestones) {
+  const next = milestones.milestones.find((item) => lifetime < item.threshold)
+  if (!next) {
+    const last = milestones.milestones[milestones.milestones.length - 1]
+    return { current: lifetime, threshold: last?.threshold ?? lifetime, percent: 100, reward: 0 }
+  }
+  const prev = [...milestones.milestones].reverse().find((item) => item.threshold < next.threshold)?.threshold ?? 0
+  const span = next.threshold - prev
+  return {
+    current: lifetime,
+    threshold: next.threshold,
+    percent: span > 0 ? Math.min(100, ((lifetime - prev) / span) * 100) : 0,
+    reward: next.reward,
+  }
+}
+
+function waitLabel(energy: number, max: number, rate: number) {
+  if (energy > 0 || rate <= 0) return null
+  const seconds = Math.ceil((max - energy) / rate)
+  if (seconds < 60) return `Full in ${seconds}s`
+  const minutes = Math.floor(seconds / 60)
+  const rest = seconds % 60
+  return rest ? `Full in ${minutes}m ${rest}s` : `Full in ${minutes}m`
+}
+
+const COACH_KEY = 'yorza_coach_step'
+
+const HomeScreen: React.FC<HomeScreenProps> = ({ gameState, onTap }) => {
+  const { hapticFeedback, notificationFeedback } = useTelegram()
+  const [floaters, setFloaters] = useState<{ id: number; amount: number }[]>([])
+  const [combo, setCombo] = useState(0)
+  const [coach, setCoach] = useState(() => Number(localStorage.getItem(COACH_KEY) || '0'))
+  const lastTapAt = useRef(0)
+  const floaterId = useRef(0)
+
+  const perTap = gameState.effectiveTapPower ?? gameState.tapPower
+  const questInfo = gameState.engagement?.quests
+  const ready = questInfo?.primaryReady ?? gameState.dailyTasks.filter((q) => q.readyToClaim && !q.completed).length
+  const questTotal = questInfo?.primaryTotal ?? gameState.dailyTasks.length
+  const milestones = gameState.engagement?.milestones
+  const lifetime = useTick(gameState.totalPointsEarned || 0)
+  const milestoneView = milestones ? milestoneFromLifetime(lifetime, milestones) : null
+  const streak = gameState.engagement?.streak?.currentStreak ?? 0
+  const level = gameState.engagement?.xp?.level ?? 1
+  const xpPercent = gameState.engagement?.xp?.progress?.percent ?? 0
+  const fullLabel = waitLabel(gameState.energy, gameState.maxEnergy, gameState.energyRegenRate)
+  const questLabel = `Daily Quests · ${ready}/${questTotal} ready to claim`
+
+  const coachLine = useMemo(() => {
+    if (coach <= 0) return 'Tap the gold button. Each tap spends 1 energy.'
+    if (coach === 1) return 'Next: open Earn and claim a quest when it is ready.'
+    if (coach === 2) return 'Then copy your invite link. Friends subscribe with Stars.'
+    return null
+  }, [coach])
+
+  const advanceCoach = (next: number) => {
+    setCoach(next)
+    localStorage.setItem(COACH_KEY, String(next))
+  }
 
   const handleTap = () => {
     if (gameState.energy <= 0) {
       notificationFeedback('warning')
       return
     }
-    setIsTapping(true)
     hapticFeedback('medium')
-    setTapCount((prev) => prev + 1)
+    const now = Date.now()
+    const nextCombo = now - lastTapAt.current < 1000 ? combo + 1 : 1
+    lastTapAt.current = now
+    setCombo(nextCombo)
     onTap()
-    setTimeout(() => setIsTapping(false), 100)
-  }
-
-  const handleClaimQuest = async (quest: DailyTask) => {
-    if (!quest.readyToClaim || quest.completed) return
-    setClaimingId(quest.id)
-    try {
-      await apiService.completeQuest(quest.id)
-      hapticFeedback('heavy')
-      onQuestClaimed?.()
-    } catch {
-      notificationFeedback('error')
-    } finally {
-      setClaimingId(null)
+    if (coach <= 0) advanceCoach(1)
+    if (!reducedMotion()) {
+      const id = floaterId.current + 1
+      floaterId.current = id
+      setFloaters((prev) => [...prev.slice(-4), { id, amount: perTap }])
+      window.setTimeout(() => {
+        setFloaters((prev) => prev.filter((item) => item.id !== id))
+      }, 700)
     }
   }
 
-  const energyPercentage = (gameState.energy / gameState.maxEnergy) * 100
-  const energyColor =
-    energyPercentage > 50
-      ? 'from-yellow-400 to-orange-500'
-      : energyPercentage > 20
-      ? 'from-orange-400 to-red-500'
-      : 'from-red-400 to-red-600'
-
-  const greetingName = user?.firstName || user?.username || 'Player'
-  const rank = engagement?.leaderboard?.rank
-
   return (
-    <div className="min-h-screen p-4 pb-24 max-w-md mx-auto space-y-4">
-      {/* Greeting + Points */}
-      <div className="text-center">
-        <p className="text-sm text-gray-600">Welcome back,</p>
-        <h1 className="text-xl font-bold text-gray-800">{greetingName}</h1>
-        <div className="flex items-center justify-center space-x-2 mt-2">
-          <Coins className="w-5 h-5 text-yellow-500" />
-          <span className="points-display text-3xl font-bold">
-            {gameState.points.toLocaleString()}
-          </span>
-          <span className="text-sm text-gray-500">YP</span>
+    <div className="min-h-[calc(100dvh-120px)] flex flex-col justify-between px-4 pt-5 pb-10 max-w-md mx-auto">
+      <div>
+        <div className="flex items-center justify-center gap-2 text-sm text-white/70">
+          <Flame className="w-4 h-4 text-[#e8c547]" />
+          <span>{streak} day streak</span>
+          <span className="text-white/30">·</span>
+          <span>Lv {level}</span>
+        </div>
+        <div className="mx-auto mt-2 h-0.5 max-w-[220px] overflow-hidden rounded-full bg-white/20">
+          <div className="h-full bg-[#2ef2ff]" style={{ width: `${xpPercent}%` }} />
         </div>
       </div>
 
-      {/* Streak + Level row */}
-      <div className="grid grid-cols-2 gap-3">
-        <div className="tg-card p-3 flex items-center space-x-2">
-          <Flame className="w-5 h-5 text-orange-500" />
-          <div>
-            <div className="text-lg font-bold text-gray-800">{streak?.currentStreak ?? 0}</div>
-            <div className="text-xs text-gray-500">Day streak</div>
-          </div>
-        </div>
-        <div className="tg-card p-3 flex items-center space-x-2">
-          <Star className="w-5 h-5 text-purple-500" />
-          <div>
-            <div className="text-lg font-bold text-gray-800">Lv {xp?.level ?? 1}</div>
-            <div className="text-xs text-gray-500">{xp?.xp ?? 0} XP</div>
-          </div>
-        </div>
-      </div>
-
-      {/* XP bar */}
-      {xp && (
-        <div className="tg-card p-3">
-          <div className="flex justify-between text-xs text-gray-600 mb-1">
-            <span>Level {xp.level}</span>
-            <span>
-              {xp.progress.current}/{xp.progress.required || 'MAX'} XP
-            </span>
-          </div>
-          <div className="h-2 bg-gray-200 rounded-full overflow-hidden">
-            <motion.div
-              className="h-full bg-gradient-to-r from-purple-500 to-pink-500"
-              initial={{ width: 0 }}
-              animate={{ width: `${xp.progress.percent}%` }}
-              transition={{ duration: 0.4 }}
-            />
-          </div>
-        </div>
-      )}
-
-      {/* Today's Quests */}
-      <div className="tg-card p-4">
-        <div className="flex items-center justify-between mb-3">
-          <h2 className="font-semibold text-gray-800 flex items-center">
-            <Target className="w-4 h-4 mr-2 text-blue-500" />
-            Today&apos;s Quests
-          </h2>
-          <Link to="/daily-earn" className="text-xs text-blue-600 flex items-center">
-            All <ChevronRight className="w-3 h-3" />
-          </Link>
-        </div>
-        <div className="space-y-2">
-          {primaryQuests.map((quest) => {
-            const progress = quest.requiredAmount
-              ? Math.min(100, Math.floor(((quest.currentProgress ?? 0) / quest.requiredAmount) * 100))
-              : 0
-            return (
-              <div key={quest.id} className="bg-white/60 rounded-lg p-2">
-                <div className="flex justify-between items-start">
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium text-gray-800 truncate">{quest.title}</p>
-                    <p className="text-xs text-gray-500">
-                      {quest.currentProgress ?? 0}/{quest.requiredAmount ?? '?'}
-                    </p>
-                  </div>
-                  {quest.completed ? (
-                    <CheckCircle className="w-4 h-4 text-green-500 flex-shrink-0" />
-                  ) : quest.readyToClaim ? (
-                    <button
-                      onClick={() => handleClaimQuest(quest)}
-                      disabled={claimingId === quest.id}
-                      className="text-xs bg-blue-500 text-white px-2 py-1 rounded-md flex-shrink-0"
-                    >
-                      Claim
-                    </button>
-                  ) : (
-                    <span className="text-xs text-gray-400 flex-shrink-0">+{quest.ypReward ?? quest.points}</span>
-                  )}
-                </div>
-                {!quest.completed && (
-                  <div className="h-1 bg-gray-200 rounded-full mt-1 overflow-hidden">
-                    <div
-                      className="h-full bg-blue-400 rounded-full transition-all"
-                      style={{ width: `${progress}%` }}
-                    />
-                  </div>
-                )}
-              </div>
-            )
-          })}
-        </div>
-        {questInfo && !questInfo.allPrimaryComplete && (
-          <p className="text-xs text-gray-500 mt-2 text-center">
-            {questInfo.primaryCompleted}/{questInfo.primaryTotal} primary quests done
-          </p>
-        )}
-        {questInfo?.canClaimAllPrimaryBonus && (
-          <motion.div
-            initial={{ scale: 0.95, opacity: 0 }}
-            animate={{ scale: 1, opacity: 1 }}
-            className="mt-2 p-2 bg-gradient-to-r from-yellow-100 to-orange-100 rounded-lg text-center text-sm font-medium text-orange-800"
+      <div className="flex flex-1 flex-col items-center justify-center">
+        <div className="relative flex justify-center">
+          <motion.button
+            type="button"
+            className={`tap-button relative ${gameState.energy <= 0 ? 'opacity-40' : ''}`}
+            onClick={handleTap}
+            disabled={gameState.energy <= 0}
+            whileTap={reducedMotion() || gameState.energy <= 0 ? undefined : { scale: 0.94 }}
+            aria-label="Tap to earn"
           >
-            All primary quests done! +{questInfo.allPrimaryBonus.ypReward} YP bonus awarded
-          </motion.div>
-        )}
-      </div>
-
-      {/* Energy */}
-      <div className="tg-card p-3">
-        <div className="flex items-center justify-between mb-2">
-          <div className="flex items-center space-x-2">
-            <Battery className="w-4 h-4 text-gray-600" />
-            <span className="text-sm text-gray-600">Energy</span>
-          </div>
-          <span className="text-sm font-medium text-gray-700">
-            {gameState.energy} / {gameState.maxEnergy}
-          </span>
-        </div>
-        <div className="energy-bar">
-          <motion.div
-            className={`energy-fill ${energyColor}`}
-            animate={{ width: `${energyPercentage}%` }}
-            transition={{ duration: 0.5, ease: 'easeOut' }}
-          />
-        </div>
-      </div>
-
-      {/* TAP */}
-      <div className="flex justify-center py-2 relative">
-        <motion.button
-          className={`tap-button ${gameState.energy <= 0 ? 'opacity-50 cursor-not-allowed' : ''}`}
-          onClick={handleTap}
-          disabled={gameState.energy <= 0}
-          whileHover={{ scale: gameState.energy > 0 ? 1.05 : 1 }}
-          whileTap={{ scale: gameState.energy > 0 ? 0.95 : 1 }}
-          animate={isTapping ? { scale: [1, 0.9, 1] } : {}}
-        >
-          <Zap className="w-12 h-12" />
-        </motion.button>
-        <AnimatePresence>
-          {tapCount > 0 && (
-            <motion.div
-              key={tapCount}
-              initial={{ opacity: 0, y: 0, scale: 0.5 }}
-              animate={{ opacity: 1, y: -20, scale: 1 }}
-              exit={{ opacity: 0, y: -40, scale: 0.8 }}
-              className="absolute inset-0 flex items-center justify-center pointer-events-none"
-            >
-              <span className="text-white text-lg font-bold drop-shadow-lg">
-                +{gameState.tapPower}
-              </span>
-            </motion.div>
+            <span
+              aria-hidden
+              className="pointer-events-none absolute inset-[11px] rounded-full border border-[#fff4c2]/50"
+            />
+            <Zap className="relative w-14 h-14" />
+          </motion.button>
+          <AnimatePresence>
+            {floaters.map((floater) => (
+              <motion.span
+                key={floater.id}
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: -56 }}
+                exit={{ opacity: 0, y: -80 }}
+                transition={{ duration: 0.55 }}
+                className="absolute top-2 text-[#e8c547] text-xl font-bold pointer-events-none"
+              >
+                +{floater.amount}
+              </motion.span>
+            ))}
+          </AnimatePresence>
+          {combo >= 2 && (
+            <span className="absolute -top-1 right-2 text-xs font-semibold text-[#2ef2ff]">x{combo}</span>
           )}
-        </AnimatePresence>
+        </div>
+        <p className="mt-4 text-center text-sm text-white/70">+{perTap} YP per tap</p>
+        {fullLabel && <p className="mt-1 text-center text-sm text-[#e8c547]">{fullLabel}</p>}
       </div>
-      <p className="text-center text-xs text-gray-500 -mt-2">+{gameState.tapPower} YP per tap</p>
 
-      {/* Leaderboard rank + Milestone */}
-      <div className="grid grid-cols-1 gap-3">
-        <Link to="/leaderboard" className="tg-card p-3 flex items-center justify-between hover:bg-white/90 transition">
-          <div className="flex items-center space-x-2">
-            <Trophy className="w-5 h-5 text-yellow-600" />
-            <span className="text-sm font-medium text-gray-700">Leaderboard</span>
-          </div>
-          <span className="text-sm font-bold text-blue-600">
-            {rank ? `#${rank}` : 'Unranked'}
+      <div className="pb-2">
+        {coachLine && (
+          <button
+            type="button"
+            onClick={() => advanceCoach(Math.min(coach + 1, 3))}
+            className="mb-3 w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-left text-sm text-white/80"
+          >
+            {coachLine}
+            <span className="mt-1 block text-[11px] text-white/40">Tap to skip</span>
+          </button>
+        )}
+
+        <Link
+          to="/daily-earn"
+          className="tg-card flex items-center justify-between p-3"
+          onClick={() => {
+            if (coach === 1) advanceCoach(2)
+          }}
+        >
+          <span className="flex items-center gap-2 text-sm">
+            {ready > 0 && <span className="h-1.5 w-1.5 rounded-full bg-[#e8c547]" />}
+            {questLabel}
           </span>
+          <ChevronRight className="w-4 h-4 text-white/50" />
         </Link>
 
-        {milestones && (
-          <div className="tg-card p-3">
-            <div className="flex justify-between text-xs text-gray-600 mb-1">
+        {milestoneView && (
+          <div className="tg-card mt-3 p-3">
+            <div className="mb-1 flex justify-between text-xs text-white/60">
               <span>Next milestone</span>
-              <span>
-                {milestones.progress.current.toLocaleString()} /{' '}
-                {milestones.progress.threshold.toLocaleString()} YP
+              <span className="tabular-nums">
+                {milestoneView.current.toLocaleString()} / {milestoneView.threshold.toLocaleString()} YP
               </span>
             </div>
-            <div className="h-2 bg-gray-200 rounded-full overflow-hidden">
-              <motion.div
-                className="h-full bg-gradient-to-r from-green-400 to-emerald-500"
-                animate={{ width: `${milestones.progress.percent}%` }}
-                transition={{ duration: 0.4 }}
-              />
+            <div className="h-1.5 overflow-hidden rounded-full bg-white/10">
+              <div className="h-full bg-[#e8c547]" style={{ width: `${milestoneView.percent}%` }} />
             </div>
-            {milestones.progress.reward > 0 && (
-              <p className="text-xs text-gray-500 mt-1 text-center">
-                Reward: +{milestones.progress.reward.toLocaleString()} YP
+            {milestoneView.reward > 0 && (
+              <p className="mt-1 text-center text-xs text-white/50">
+                Reward +{milestoneView.reward.toLocaleString()} YP
               </p>
             )}
           </div>
         )}
+
+        <Link to="/leaderboard" className="mt-3 block text-center text-xs text-white/45">
+          Rank {gameState.engagement?.leaderboard?.rank ? `#${gameState.engagement.leaderboard.rank}` : 'unranked'}
+        </Link>
       </div>
     </div>
   )

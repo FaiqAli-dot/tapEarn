@@ -5,7 +5,7 @@ const paymentSchema = new mongoose.Schema({
   externalPaymentId: { type: String, required: true, unique: true },
   paymentKind: {
     type: String,
-    enum: ['LEGACY_YP', 'TON_SUBSCRIPTION'],
+    enum: ['LEGACY_YP', 'TON_SUBSCRIPTION', 'STARS_SUBSCRIPTION'],
     default: 'LEGACY_YP'
   },
   status: {
@@ -63,6 +63,16 @@ const paymentSchema = new mongoose.Schema({
   subscriptionExpiresAt: { type: Date, default: null },
   settlementNotes: { type: String, default: null },
   reconciliationAttempts: { type: Number, default: 0 },
+
+  starsAmount: { type: Number, default: null },
+  invoiceLink: { type: String, default: null },
+  telegramPaymentChargeId: { type: String, default: null },
+  referrerShareStars: { type: Number, default: 0 },
+  referrerShareStatus: {
+    type: String,
+    enum: ['NONE', 'PENDING', 'SETTLED'],
+    default: 'NONE'
+  },
 
   createdAt: { type: Date, default: Date.now },
   updatedAt: { type: Date, default: Date.now }

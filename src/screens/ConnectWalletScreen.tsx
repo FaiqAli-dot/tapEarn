@@ -87,15 +87,6 @@ const ConnectWalletScreen: React.FC<ConnectWalletScreenProps> = ({
     setWalletVerified(Boolean(gameState.walletVerified))
   }, [gameState.walletVerified])
 
-  useEffect(() => {
-    apiService
-      .getPaymentQuote()
-      .then((res) => setQuote(res.data))
-      .catch(() => {
-        /* quote unavailable until backend TON env is configured */
-      })
-  }, [])
-
   const handleConnect = async () => {
     try {
       setIsConnecting(true)
@@ -295,14 +286,8 @@ const ConnectWalletScreen: React.FC<ConnectWalletScreenProps> = ({
 
   const walletFeatures = [
     {
-      title: 'Testnet Subscription',
-      description: 'Pay TON on testnet to activate referral revenue share (not YP)',
-      icon: TrendingUp,
-      color: 'from-blue-500 to-indigo-500',
-    },
-    {
       title: 'Verify Wallet Ownership',
-      description: 'Cryptographic ton_proof — required before payouts',
+      description: 'Cryptographic ton_proof — required before referral TON can be sent',
       icon: BadgeCheck,
       color: 'from-purple-500 to-violet-500',
     },
@@ -317,11 +302,8 @@ const ConnectWalletScreen: React.FC<ConnectWalletScreenProps> = ({
   return (
     <div className="min-h-screen p-4">
       <div className="text-center mb-6">
-        <h1 className="text-2xl font-bold text-gray-800 mb-2">TON Testnet Wallet</h1>
-        <p className="text-gray-600">Connect, verify, and pay testnet subscription (YORZA V2)</p>
-        <p className="text-xs text-amber-700 mt-2 bg-amber-50 inline-block px-3 py-1 rounded-full">
-          TESTNET ONLY — not real money · MAINNET NOT DEPLOYED
-        </p>
+        <h1 className="text-2xl font-bold text-gray-800 mb-2">Payout wallet</h1>
+        <p className="text-gray-600">Connect and verify the wallet that can receive referral TON</p>
       </div>
 
       <div className="tg-card p-6 mb-6">
@@ -404,114 +386,12 @@ const ConnectWalletScreen: React.FC<ConnectWalletScreenProps> = ({
         </motion.div>
       )}
 
-      {subscriptionActive && (
-        <div className="tg-card p-4 mb-6 border border-green-200 bg-green-50">
-          <h3 className="text-lg font-semibold text-green-900 mb-1">Subscription active</h3>
-          <p className="text-sm text-green-800">
-            Expires{' '}
-            {gameState.tonSubscription?.expiresAt
-              ? new Date(gameState.tonSubscription.expiresAt).toLocaleString()
-              : '—'}
-          </p>
-          <p className="text-xs text-green-700 mt-1">
-            Status comes from the backend after on-chain settlement — not from the wallet approval.
-          </p>
-        </div>
-      )}
-
-      {quote && (
-        <div className="tg-card p-4 mb-6">
-          <h3 className="text-lg font-semibold text-gray-800 mb-3">
-            {subscriptionActive ? 'Renew Testnet Subscription' : 'Testnet Subscription'}
-          </h3>
-          <p className="text-xs text-gray-500 mb-3">{quote.economicRule}</p>
-          <div className="grid grid-cols-2 gap-2 text-sm mb-4">
-            <div className="p-2 bg-gray-50 rounded">
-              <div className="text-gray-500 text-xs">Gross (testnet)</div>
-              <div className="font-semibold">{quote.grossAmountTon} TON</div>
-            </div>
-            <div className="p-2 bg-gray-50 rounded">
-              <div className="text-gray-500 text-xs">Est. execution reserve</div>
-              <div className="font-semibold">{quote.executionReserveTon} TON</div>
-            </div>
-            <div className="p-2 bg-gray-50 rounded">
-              <div className="text-gray-500 text-xs">Est. forward fees</div>
-              <div className="font-semibold">{quote.outgoingFeesTon} TON</div>
-            </div>
-            <div className="p-2 bg-gray-50 rounded">
-              <div className="text-gray-500 text-xs">Est. net</div>
-              <div className="font-semibold">{quote.estimatedNetTon} TON</div>
-            </div>
-            <div className="p-2 bg-gray-50 rounded">
-              <div className="text-gray-500 text-xs">
-                {quote.commissionEligible ? 'Referrer share (first only)' : 'Referrer share'}
-              </div>
-              <div className="font-semibold">{formatTon(quote.estimatedReferrerShareNanoton)}</div>
-            </div>
-            <div className="p-2 bg-gray-50 rounded">
-              <div className="text-gray-500 text-xs">Treasury share</div>
-              <div className="font-semibold">{formatTon(quote.estimatedTreasuryShareNanoton)}</div>
-            </div>
-          </div>
-          <p className="text-xs text-gray-500 mb-3">{quote.feePolicy}</p>
-          <button
-            onClick={handleSubscribe}
-            disabled={!walletVerified || paymentBusy}
-            className="tg-button w-full disabled:opacity-50 flex items-center justify-center gap-2"
-          >
-            {paymentBusy ? (
-              <>
-                <Loader2 className="w-4 h-4 animate-spin" /> Confirming on-chain…
-              </>
-            ) : subscriptionActive ? (
-              'Renew on Testnet'
-            ) : (
-              'Pay Testnet Subscription'
-            )}
-          </button>
-        </div>
-      )}
-
-      {activePayment && (
-        <div className="tg-card p-4 mb-6">
-          <h3 className="text-lg font-semibold text-gray-800 mb-3">Payment Status</h3>
-          <div className="text-sm space-y-2">
-            <p>
-              Status: <span className="font-medium">{activePayment.status}</span>
-              {activePayment.status === 'CONFIRMED' ? ' — access granted' : ' — access not granted yet'}
-            </p>
-            {pollNote && <p className="text-xs text-amber-800">{pollNote}</p>}
-            <p>Gross: {formatTon(activePayment.grossAmountNanoton)}</p>
-            <p>Execution reserve (est.): {formatTon(activePayment.executionReserveNanoton)}</p>
-            <p>Forward fees (est.): {formatTon(activePayment.outgoingFeesNanoton)}</p>
-            <p>Net (distributable est.): {formatTon(activePayment.netAmountNanoton)}</p>
-            <p>Referrer commission: {formatTon(activePayment.referrerShareNanoton)}</p>
-            <p>Treasury share: {formatTon(activePayment.treasuryShareNanoton)}</p>
-            {activePayment.subscriptionExpiresAt && (
-              <p>Subscription expires: {new Date(activePayment.subscriptionExpiresAt).toLocaleString()}</p>
-            )}
-            {activePayment.status === 'PARTIALLY_SETTLED' && (
-              <p className="text-amber-700 text-xs">
-                Partially settled — subscription stays inactive until full payout verification.
-              </p>
-            )}
-            {activePayment.inboundTxHash && (
-              <button
-                className="text-blue-600 text-xs underline"
-                onClick={() =>
-                  window.open(
-                    activePayment.explorerUrls?.inbound ||
-                      tonExplorerTxUrl(activePayment.inboundTxHash!),
-                    '_blank'
-                  )
-                }
-              >
-                Inbound tx explorer
-              </button>
-            )}
-          </div>
-        </div>
-      )}
+      <div className="tg-card p-4 mb-6">
+        <h3 className="font-semibold mb-1">Subscription is 100 Stars</h3>
+        <p className="text-sm text-gray-600">
+          Pay from the You tab. This screen only connects the wallet that can receive referral TON later.
+        </p>
+      </div>
 
       <div className="tg-card p-4 mb-6">
         <h3 className="text-lg font-semibold text-gray-800 mb-4">Wallet Features</h3>
@@ -545,11 +425,9 @@ const ConnectWalletScreen: React.FC<ConnectWalletScreenProps> = ({
         <div className="flex items-start space-x-3">
           <AlertCircle className="w-5 h-5 text-blue-600 mt-0.5 flex-shrink-0" />
           <div>
-            <h4 className="font-medium text-blue-800 mb-1">Testnet Security</h4>
+            <h4 className="font-medium text-blue-800 mb-1">Your keys stay in your wallet</h4>
             <p className="text-sm text-blue-700">
-              YP (points) stay off-chain. TON subscription payouts are testnet-only. We never store
-              your seed phrase. Amounts, splits, and destinations are chosen by the server — not the
-              client.
+              YP stays off-chain. YORZA never stores your seed phrase. Referral TON is sent only after a Stars payment is confirmed.
             </p>
           </div>
         </div>

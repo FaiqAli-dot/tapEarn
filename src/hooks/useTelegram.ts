@@ -45,6 +45,26 @@ function storeReferralFromStartParam(startParam: string | null | undefined) {
   }
 }
 
+/** Show Telegram's single MainButton and remove that handler when the caller unmounts. */
+export function bindMainButton(
+  webApp: TelegramWebApp | null,
+  text: string,
+  onClick: () => void
+) {
+  const button = webApp?.mainButton
+  if (!button?.show || !button.onClick) return () => {}
+  const handler = () => onClick()
+  button.text = text
+  button.color = '#e8c547'
+  button.textColor = '#050505'
+  button.onClick(handler)
+  button.show()
+  return () => {
+    button.offClick?.(handler)
+    button.hide?.()
+  }
+}
+
 export const useTelegram = () => {
   const [user, setUser] = useState<User | null>(null)
   const [webApp, setWebApp] = useState<TelegramWebApp | null>(null)
@@ -59,6 +79,8 @@ export const useTelegram = () => {
       try {
         tg.ready?.()
         tg.expand?.()
+        tg.setHeaderColor?.('#050505')
+        tg.setBackgroundColor?.('#050505')
         applyThemeParams(tg)
 
         if (tg.initDataUnsafe?.user) {

@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import { motion } from 'framer-motion'
-import { useTelegram } from '../hooks/useTelegram'
+import { bindMainButton, useTelegram } from '../hooks/useTelegram'
 import { GameState, PointHistoryEntry } from '../types/game'
 import { apiService } from '../services/api'
 import {
@@ -21,10 +21,25 @@ import {
 
 interface ProfileScreenProps {
   gameState: GameState
+  onSubscribe: () => void
+  subscribeBusy: boolean
 }
 
-const ProfileScreen: React.FC<ProfileScreenProps> = ({ gameState }) => {
-  const { user, hapticFeedback } = useTelegram()
+const POINT_LABELS: Record<string, string> = {
+  CLICK: 'Tap',
+  QUEST_REWARD: 'Quest',
+  QUEST_BONUS: 'Quest',
+  VIDEO: 'Campaign',
+  SPONSORED_TASK: 'Campaign',
+  REFERRAL: 'Invite',
+  STREAK_MILESTONE: 'Streak',
+  LIFETIME_MILESTONE: 'Milestone',
+  LEVEL_REWARD: 'Level',
+}
+
+const ProfileScreen: React.FC<ProfileScreenProps> = ({ gameState, onSubscribe, subscribeBusy }) => {
+  const { user, hapticFeedback, webApp } = useTelegram()
+  const subscribed = Boolean(gameState.tonSubscription?.active)
   const [copied, setCopied] = useState(false)
   const [pointHistory, setPointHistory] = useState<PointHistoryEntry[]>([])
   const [historyLoading, setHistoryLoading] = useState(true)
@@ -47,8 +62,13 @@ const ProfileScreen: React.FC<ProfileScreenProps> = ({ gameState }) => {
     }
   }, [])
 
+  useEffect(() => {
+    if (subscribed) return
+    return bindMainButton(webApp, 'Subscribe · 100 Stars', onSubscribe)
+  }, [subscribed, webApp, onSubscribe])
+
   const formatPointType = (type: string) =>
-    type.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
+    POINT_LABELS[type] || type.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
 
   const copyReferralCode = async () => {
     try {
@@ -77,13 +97,6 @@ const ProfileScreen: React.FC<ProfileScreenProps> = ({ gameState }) => {
       bgColor: 'bg-blue-100',
     },
     {
-      label: 'Offline Earnings',
-      value: gameState.offlineEarnings.toLocaleString(),
-      icon: Clock,
-      color: 'text-green-600',
-      bgColor: 'bg-green-100',
-    },
-    {
       label: 'Referral Earnings',
       value: gameState.referralEarnings.toLocaleString(),
       icon: Users,
@@ -101,16 +114,9 @@ const ProfileScreen: React.FC<ProfileScreenProps> = ({ gameState }) => {
       color: 'from-blue-500 to-blue-600',
     },
     {
-      name: 'Offline Earning',
-      level: Math.floor(gameState.offlineEarningRate / 4),
-      maxLevel: 5,
-      icon: Clock,
-      color: 'from-green-500 to-green-600',
-    },
-    {
       name: 'Energy Regen',
-      level: gameState.energyRegenRate - 2,
-      maxLevel: 8,
+      level: Math.max(0, gameState.energyRegenRate - 3),
+      maxLevel: 7,
       icon: TrendingUp,
       color: 'from-purple-500 to-purple-600',
     },
@@ -119,8 +125,45 @@ const ProfileScreen: React.FC<ProfileScreenProps> = ({ gameState }) => {
   return (
     <div className="min-h-screen p-4">
       <div className="text-center mb-6">
-        <h1 className="text-2xl font-bold text-gray-800 mb-2">Profile</h1>
-        <p className="text-gray-600">Stats synced from the server</p>
+        <h1 className="text-2xl font-bold text-gray-800 mb-2">You</h1>
+      </div>
+
+      <div className="tg-card p-4 mb-4">
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <h3 className="font-semibold">
+              {subscribed ? 'Member' : '100 Stars / 30 days'}
+            </h3>
+            <p className="text-sm text-gray-600 mt-1">
+              {subscribed
+                ? `Until ${
+                    gameState.tonSubscription?.expiresAt
+                      ? new Date(gameState.tonSubscription.expiresAt).toLocaleDateString()
+                      : '—'
+                  }. 2× tap, 2,000 energy.`
+                : '2× tap power, 2,000 energy, and a member badge.'}
+            </p>
+          </div>
+          {subscribed ? (
+            <span className="text-[10px] uppercase tracking-wider bg-[#e8c547] text-[#050505] rounded-full px-2 py-1 font-semibold">
+              Badge
+            </span>
+          ) : (
+            <button
+              type="button"
+              onClick={onSubscribe}
+              disabled={subscribeBusy}
+              className="tg-button text-sm px-3 py-2 whitespace-nowrap disabled:opacity-50"
+            >
+              {subscribeBusy ? '…' : 'Subscribe'}
+            </button>
+          )}
+        </div>
+        {!subscribed && gameState.hasReferrer && !gameState.referrerCanReceiveTon && (
+          <p className="text-xs text-white/60 mt-3">
+            Your inviter has no verified wallet, so this first month does not create a TON payout.
+          </p>
+        )}
       </div>
 
       <Link
@@ -135,27 +178,11 @@ const ProfileScreen: React.FC<ProfileScreenProps> = ({ gameState }) => {
             <h3 className="font-semibold text-gray-800">TON Wallet</h3>
             <p className="text-sm text-gray-600">
               {gameState.walletVerified
-                ? 'Verified — subscription ready'
+                ? 'Verified for TON payouts'
                 : gameState.walletConnected
-                  ? 'Connected — verify for payouts'
-                  : 'Connect for subscriptions'}
+                  ? 'Connected — verify to receive TON'
+                  : 'Connect a wallet to receive referral TON'}
             </p>
-          </div>
-        </div>
-        <ChevronRight className="w-5 h-5 text-gray-400" />
-      </Link>
-
-      <Link
-        to="/leaderboard"
-        className="tg-card p-4 mb-6 flex items-center justify-between hover:bg-gray-50 transition-colors"
-      >
-        <div className="flex items-center space-x-3">
-          <div className="w-10 h-10 bg-yellow-100 rounded-full flex items-center justify-center">
-            <Trophy className="w-5 h-5 text-yellow-600" />
-          </div>
-          <div>
-            <h3 className="font-semibold text-gray-800">Leaderboard</h3>
-            <p className="text-sm text-gray-600">Points, taps & referrals</p>
           </div>
         </div>
         <ChevronRight className="w-5 h-5 text-gray-400" />
@@ -233,7 +260,10 @@ const ProfileScreen: React.FC<ProfileScreenProps> = ({ gameState }) => {
                     {entry.description || new Date(entry.createdAt).toLocaleString()}
                   </p>
                 </div>
-                <span className="font-bold text-green-600">+{entry.amount.toLocaleString()}</span>
+                <span className="font-bold text-[#e8c547]">
+                  {entry.amount >= 0 ? '+' : ''}
+                  {entry.amount.toLocaleString()}
+                </span>
               </div>
             ))}
           </div>

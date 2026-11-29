@@ -1,4 +1,8 @@
 import TelegramBot from 'node-telegram-bot-api';
+import {
+  confirmStarsPayment,
+  reviewStarsPreCheckout
+} from '../services/starsPaymentService.js';
 
 let botInstance = null;
 
@@ -112,6 +116,33 @@ export function startTelegramBot() {
       );
     } catch (error) {
       console.error('Bot /help handler error:', error.message);
+    }
+  });
+
+  bot.on('pre_checkout_query', async (query) => {
+    try {
+      const review = await reviewStarsPreCheckout(query);
+      await bot.answerPreCheckoutQuery(query.id, review.ok, {
+        error_message: review.ok ? undefined : review.errorMessage
+      });
+    } catch (error) {
+      console.error('Stars pre-checkout error:', error.message);
+      try {
+        await bot.answerPreCheckoutQuery(query.id, false, {
+          error_message: 'Could not verify this invoice'
+        });
+      } catch (answerError) {
+        console.error('Stars pre-checkout answer failed:', answerError.message);
+      }
+    }
+  });
+
+  bot.on('message', async (msg) => {
+    if (!msg.successful_payment) return;
+    try {
+      await confirmStarsPayment(msg.successful_payment, msg.from?.id);
+    } catch (error) {
+      console.error('Stars payment confirm error:', error.message);
     }
   });
 

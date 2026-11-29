@@ -1,6 +1,5 @@
-import React, { useState, useEffect } from 'react'
-import { Routes, Route, useLocation, Navigate, Link } from 'react-router-dom'
-import { useTonAddress } from '@tonconnect/ui-react'
+import React, { useState, useEffect, useLayoutEffect, useCallback } from 'react'
+import { Routes, Route, useLocation, Navigate } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 
 import HomeScreen from './screens/HomeScreen'
@@ -19,6 +18,8 @@ import TopBar from './components/TopBar'
 
 import { useGameState } from './hooks/useGameState'
 import { useTelegram } from './hooks/useTelegram'
+import { useStarsCheckout } from './hooks/useStarsCheckout'
+import LegalPage from './pages/LegalPage'
 import { apiService } from './services/api'
 import { shouldRedirectRootToHome } from './utils/telegramEnv'
 
@@ -27,6 +28,8 @@ function PublicRoutes() {
   return (
     <Routes>
       <Route path="/home" element={<MarketingHomePage />} />
+      <Route path="/terms" element={<LegalPage kind="terms" />} />
+      <Route path="/privacy" element={<LegalPage kind="privacy" />} />
       <Route path="/admin-panel" element={<AdminPanelPage />} />
       <Route path="*" element={<Navigate to="/home" replace />} />
     </Routes>
@@ -35,8 +38,6 @@ function PublicRoutes() {
 
 function MiniAppShell() {
   const location = useLocation()
-  const address = useTonAddress()
-  const connected = !!address
   const { user, isReady, getInitData, getStartParam } = useTelegram()
 
   const [currentUserId, setCurrentUserId] = useState<string | null>(null)
@@ -54,6 +55,15 @@ function MiniAppShell() {
     refreshGameState,
     applyCampaignReward,
   } = useGameState(currentUserId || undefined)
+
+  const refreshAfterStars = useCallback(() => {
+    return refreshGameState()
+  }, [refreshGameState])
+  const { start: startSubscribe, busy: subscribeBusy } = useStarsCheckout(refreshAfterStars)
+
+  useLayoutEffect(() => {
+    window.Telegram?.WebApp?.mainButton?.hide?.()
+  }, [location.pathname])
 
   useEffect(() => {
     if (location.pathname === '/' && shouldRedirectRootToHome()) {
@@ -151,8 +161,8 @@ function MiniAppShell() {
     return (
       <div className="tg-app flex items-center justify-center">
         <div className="text-center">
-          <div className="animate-spin rounded-full h-16 w-16 border-b-2 border-blue-500 mx-auto mb-4"></div>
-          <p className="text-gray-600">Loading YORZA...</p>
+          <p className="font-yorza-display tracking-[0.28em] text-[#e8c547] text-3xl mb-6">YORZA</p>
+          <div className="animate-spin rounded-full h-10 w-10 border-2 border-[#e8c547] border-t-transparent mx-auto"></div>
         </div>
       </div>
     )
@@ -162,14 +172,12 @@ function MiniAppShell() {
     return (
       <div className="tg-app flex items-center justify-center p-6">
         <div className="text-center max-w-sm">
-          <h1 className="text-xl font-bold text-gray-800 mb-2">Sign-in required</h1>
-          <p className="text-gray-600 mb-4">{authError}</p>
-          <p className="text-sm text-gray-500 mb-4">
-            Open YORZA from @YORZAEARNBOT, or configure local DEV auth.
-          </p>
-          <Link to="/home" className="text-sm text-blue-600 hover:underline">
-            Visit the public YORZA home page
-          </Link>
+          <p className="font-yorza-display tracking-[0.28em] text-[#e8c547] text-3xl mb-4">YORZA</p>
+          <h1 className="text-xl font-semibold mb-2">Sign-in required</h1>
+          <p className="text-white/70 mb-4">{authError}</p>
+          <a href="https://t.me/YORZAEARNBOT" className="yorza-cta inline-flex px-5 py-3 text-sm font-semibold text-black rounded-xl">
+            Open @YORZAEARNBOT
+          </a>
         </div>
       </div>
     )
@@ -177,7 +185,12 @@ function MiniAppShell() {
 
   return (
     <div className="tg-app">
-      <TopBar user={user} gameState={gameState} connected={connected} />
+      <TopBar
+        user={user}
+        gameState={gameState}
+        onSubscribe={startSubscribe}
+        subscribeBusy={subscribeBusy}
+      />
 
       <main className="pb-20">
         <AnimatePresence mode="wait">
@@ -191,11 +204,7 @@ function MiniAppShell() {
                   exit={{ opacity: 0, y: -20 }}
                   transition={{ duration: 0.3 }}
                 >
-                  <HomeScreen
-                    gameState={gameState}
-                    onTap={tap}
-                    onQuestClaimed={refreshGameState}
-                  />
+                  <HomeScreen gameState={gameState} onTap={tap} />
                 </motion.div>
               }
             />
@@ -226,7 +235,11 @@ function MiniAppShell() {
                   exit={{ opacity: 0, y: -20 }}
                   transition={{ duration: 0.3 }}
                 >
-                  <ProfileScreen gameState={gameState} />
+                  <ProfileScreen
+                    gameState={gameState}
+                    onSubscribe={startSubscribe}
+                    subscribeBusy={subscribeBusy}
+                  />
                 </motion.div>
               }
             />
@@ -300,6 +313,8 @@ function App() {
   const location = useLocation()
   const isPublic =
     location.pathname === '/home' ||
+    location.pathname === '/terms' ||
+    location.pathname === '/privacy' ||
     location.pathname === '/admin-panel' ||
     location.pathname.startsWith('/admin-panel/')
 

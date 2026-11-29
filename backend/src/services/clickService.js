@@ -72,7 +72,7 @@ export async function processSingleTap(telegramId) {
     throw new Error('Not enough energy');
   }
 
-  const pointsEarned = user.tapPower;
+  const pointsEarned = user.effectiveTapPower();
   user.totalTaps += 1;
   await user.save();
 
@@ -123,8 +123,9 @@ export async function processTapBatch(telegramId, requestedTapCount) {
   const user = await User.findOne({ telegramId });
   if (!user) throw new Error('User not found');
 
-  if (tapCount > user.maxEnergy) {
-    tapCount = user.maxEnergy;
+  const energyCap = user.effectiveMaxEnergy();
+  if (tapCount > energyCap) {
+    tapCount = energyCap;
   }
 
   const currentEnergy = user.calculateCurrentEnergy();
@@ -140,7 +141,7 @@ export async function processTapBatch(telegramId, requestedTapCount) {
     throw new Error('Not enough energy');
   }
 
-  const pointsEarned = tapCount * user.tapPower;
+  const pointsEarned = tapCount * user.effectiveTapPower();
   const startTaps = user.totalTaps;
   user.totalTaps += tapCount;
   await user.save();

@@ -20,16 +20,32 @@
   
   /* Telegram Mini App specific styles */
   .tg-app {
-    @apply min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100;
+    min-height: 100vh;
+    background:
+      radial-gradient(ellipse 80% 40% at 50% -10%, rgba(232, 197, 71, 0.16), transparent 55%),
+      #050505;
+    color: #f4f1ea;
+    font-family: Outfit, system-ui, sans-serif;
+    padding-bottom: env(safe-area-inset-bottom);
   }
   
   .tg-card {
-    @apply bg-white/80 backdrop-blur-sm border border-white/20 shadow-lg rounded-2xl;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 1rem;
+    box-shadow: none;
+    backdrop-filter: blur(8px);
   }
   
   .tg-button {
-    @apply bg-gradient-to-r from-blue-500 to-indigo-600 text-white font-semibold py-3 px-6 rounded-xl shadow-lg hover:shadow-xl transition-all duration-200 active:scale-95;
+    background: linear-gradient(120deg, #e8c547 0%, #f0d978 70%);
+    color: #050505;
+    font-weight: 600;
+    padding: 0.75rem 1.5rem;
+    border-radius: 0.75rem;
+    transition: transform 0.2s ease, filter 0.2s ease;
   }
+  .tg-button:active { transform: scale(0.98); }
   
   .tg-button-secondary {
     @apply bg-white/90 text-gray-700 font-semibold py-3 px-6 rounded-xl shadow-md hover:shadow-lg transition-all duration-200 active:scale-95 border border-gray-200;
@@ -38,11 +54,27 @@
 
 @layer components {
   .tap-button {
-    @apply w-32 h-32 bg-gradient-to-br from-blue-400 to-indigo-600 rounded-full shadow-2xl hover:shadow-3xl transition-all duration-200 cursor-pointer flex items-center justify-center text-white text-2xl font-bold;
+    width: 9.5rem;
+    height: 9.5rem;
+    border-radius: 9999px;
+    background: radial-gradient(circle at 35% 30%, #f0d978, #e8c547 42%, #8a6a12 100%);
+    color: #050505;
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 244, 194, 0.45),
+      0 0 0 1px rgba(232, 197, 71, 0.35),
+      0 0 60px rgba(232, 197, 71, 0.15);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
   }
   
   .tap-button:active {
-    @apply scale-95 shadow-lg;
+    transform: scale(0.96);
+  }
+
+  .stars-pill {
+    animation: yorza-pill-pulse 2.2s ease-out infinite;
   }
   
   .energy-bar {
@@ -62,7 +94,7 @@
   }
   
   .nav-item.active {
-    @apply bg-blue-100 text-blue-600;
+    color: #e8c547;
   }
   
   .nav-item:not(.active) {
@@ -227,9 +259,54 @@
   color: #fff;
 }
 
+@keyframes yorza-pill-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(232, 197, 71, 0.45); }
+  70% { box-shadow: 0 0 0 6px rgba(232, 197, 71, 0); }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .yorza-orb {
+  .yorza-orb,
+  .stars-pill {
     animation: none;
   }
+  .tg-app *,
+  .tg-app *::before,
+  .tg-app *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }
+
+/* Mini App sits on the YORZA ink field. Utility colors from the old light theme are remapped. */
+.tg-app .text-gray-800,
+.tg-app .text-gray-700 { color: rgba(244, 241, 234, 0.92); }
+.tg-app .text-gray-600,
+.tg-app .text-gray-500 { color: rgba(244, 241, 234, 0.62); }
+.tg-app .text-gray-400,
+.tg-app .text-gray-300 { color: rgba(244, 241, 234, 0.4); }
+.tg-app .bg-white,
+.tg-app .bg-white\/80,
+.tg-app .bg-white\/60,
+.tg-app .bg-gray-50,
+.tg-app .bg-gray-100,
+.tg-app .bg-blue-50,
+.tg-app .bg-green-50,
+.tg-app .bg-yellow-100,
+.tg-app .bg-indigo-100,
+.tg-app .bg-purple-100,
+.tg-app .bg-orange-100 { background-color: rgba(255, 255, 255, 0.06); }
+.tg-app .border-gray-200,
+.tg-app .border-blue-100,
+.tg-app .border-blue-200,
+.tg-app .border-green-200 { border-color: rgba(255, 255, 255, 0.08); }
+.tg-app .text-blue-600,
+.tg-app .text-blue-700,
+.tg-app .text-indigo-600 { color: #2ef2ff; }
+.tg-app .text-green-600,
+.tg-app .text-green-700,
+.tg-app .text-green-800,
+.tg-app .text-green-900 { color: #b6f3c0; }
+.tg-app .bg-blue-500,
+.tg-app .bg-indigo-500 { background-color: #e8c547; color: #050505; }
+.tg-app .bg-gray-200 { background-color: rgba(255, 255, 255, 0.08); }
 

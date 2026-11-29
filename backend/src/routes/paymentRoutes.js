@@ -11,9 +11,15 @@ import {
 } from '../controllers/tonPaymentController.js';
 import { requireAuth } from '../middleware/auth.js';
 import { isAdminTelegramId } from '../middleware/adminAuth.js';
+import {
+  createStarsInvoiceHandler,
+  getStarsInvoiceHandler
+} from '../controllers/starsPaymentController.js';
 
 const router = express.Router();
 
+router.post('/stars/invoice', requireAuth, createStarsInvoiceHandler);
+router.get('/stars/:paymentId', requireAuth, getStarsInvoiceHandler);
 router.get('/quote', requireAuth, paymentQuote);
 router.post('/intent', requireAuth, createPaymentIntent);
 router.get('/history', requireAuth, paymentHistory);

@@ -20,6 +20,8 @@ const showNotification = (message: string, type: 'success' | 'error' | 'info' = 
   }, 3000)
 }
 
+const MAX_TAPS_PER_SYNC = 100
+
 const DEFAULT_GAME_STATE: GameState = {
   points: 0,
   energy: 1000,
@@ -74,6 +76,8 @@ export const useGameState = (userId?: string) => {
   const [unsyncedTaps, setUnsyncedTaps] = useState(0)
   const [isSyncing, setIsSyncing] = useState(false)
   const gameStateRef = useRef(gameState)
+  const unsyncedRef = useRef(0)
+  const syncingRef = useRef(false)
 
   useEffect(() => {
     gameStateRef.current = gameState
@@ -82,6 +86,7 @@ export const useGameState = (userId?: string) => {
   useEffect(() => {
     setGameState(DEFAULT_GAME_STATE)
     setIsInitialized(false)
+    unsyncedRef.current = 0
     setUnsyncedTaps(0)
     if (userId) {
       localStorage.removeItem(`tapEarnGameState_${userId}`)
@@ -123,37 +128,41 @@ export const useGameState = (userId?: string) => {
     }
   }, [loadGameState])
 
-  const applyServerTapResult = useCallback(
-    (result: { points: number; energy: number; totalTaps: number }) => {
-      setGameState((prev) => ({
-        ...prev,
-        points: result.points,
-        energy: result.energy,
-        totalTaps: result.totalTaps,
-        lastActive: Date.now(),
-      }))
-    },
-    []
-  )
-
   const syncPendingTaps = useCallback(async () => {
-    if (isSyncing || unsyncedTaps <= 0 || !isInitialized) return
+    if (syncingRef.current || unsyncedRef.current <= 0 || !isInitialized) return
 
+    syncingRef.current = true
     setIsSyncing(true)
-    const tapsToSync = unsyncedTaps
 
     try {
-      const result = await apiService.syncTaps(tapsToSync)
-      setUnsyncedTaps((prev) => Math.max(0, prev - tapsToSync))
-      applyServerTapResult(result)
+      while (unsyncedRef.current > 0) {
+        const tapsToSync = Math.min(unsyncedRef.current, MAX_TAPS_PER_SYNC)
+        await apiService.syncTaps(tapsToSync)
+        unsyncedRef.current = Math.max(0, unsyncedRef.current - tapsToSync)
+        setUnsyncedTaps(unsyncedRef.current)
+      }
       const stateResult = await apiService.getGameState()
       loadGameState(stateResult.data)
+      const pending = unsyncedRef.current
+      if (pending > 0) {
+        setGameState((prev) => {
+          const perTap = prev.effectiveTapPower ?? prev.tapPower
+          return {
+            ...prev,
+            energy: Math.max(0, prev.energy - pending),
+            points: prev.points + pending * perTap,
+            totalTaps: prev.totalTaps + pending,
+            totalPointsEarned: (prev.totalPointsEarned || 0) + pending * perTap,
+          }
+        })
+      }
     } catch (error) {
       console.error('Failed to sync taps:', error)
     } finally {
+      syncingRef.current = false
       setIsSyncing(false)
     }
-  }, [unsyncedTaps, isSyncing, isInitialized, applyServerTapResult])
+  }, [isInitialized, loadGameState])
 
   useEffect(() => {
     if (unsyncedTaps > 0 && !isSyncing) {
@@ -172,7 +181,7 @@ export const useGameState = (userId?: string) => {
     }
 
     const handlePageHide = () => {
-      if (unsyncedTaps <= 0 || !apiService.getSessionToken()) return
+      if (syncingRef.current || unsyncedRef.current <= 0 || !apiService.getSessionToken()) return
       const url = `${getApiBaseUrl()}/users/sync-taps`
       fetch(url, {
         method: 'POST',
@@ -180,7 +189,7 @@ export const useGameState = (userId?: string) => {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${apiService.getSessionToken()}`,
         },
-        body: JSON.stringify({ tapCount: unsyncedTaps }),
+        body: JSON.stringify({ tapCount: Math.min(unsyncedRef.current, MAX_TAPS_PER_SYNC) }),
         keepalive: true,
       }).catch(() => {})
     }
@@ -200,10 +209,14 @@ export const useGameState = (userId?: string) => {
       return
     }
 
-    setUnsyncedTaps((prev) => prev + 1)
+    unsyncedRef.current += 1
+    setUnsyncedTaps(unsyncedRef.current)
+    if (unsyncedRef.current >= MAX_TAPS_PER_SYNC) {
+      void syncPendingTaps()
+    }
     setGameState((prev) => {
       if (prev.energy <= 0) return prev
-      const pointsEarned = prev.tapPower
+      const pointsEarned = prev.effectiveTapPower ?? prev.tapPower
       const newTotalTaps = prev.totalTaps + 1
       if (newTotalTaps % 50 === 0) {
         setTimeout(() => showNotification(`Awesome! ${newTotalTaps} total taps!`, 'info'), 0)
@@ -217,7 +230,7 @@ export const useGameState = (userId?: string) => {
         lastActive: Date.now(),
       }
     })
-  }, [])
+  }, [syncPendingTaps])
 
   const completeDailyTask = useCallback(async (taskId: string) => {
     try {
@@ -261,20 +274,15 @@ export const useGameState = (userId?: string) => {
 
   const purchaseUpgrade = useCallback(async (upgradeId: string) => {
     try {
-      const result = await apiService.purchaseUpgrade(upgradeId)
-      setGameState((prev) => ({
-        ...prev,
-        points: result.points,
-        tapPower: result.tapPower ?? prev.tapPower,
-        offlineEarningRate: result.offlineEarningRate ?? prev.offlineEarningRate,
-        energyRegenRate: result.energyRegenRate ?? prev.energyRegenRate,
-      }))
+      await apiService.purchaseUpgrade(upgradeId)
+      const stateResult = await apiService.getGameState()
+      loadGameState(stateResult.data)
       showNotification('Upgrade purchased!', 'success')
     } catch (error: any) {
       console.error('Purchase upgrade failed:', error)
       showNotification(error?.message || 'Failed to purchase upgrade.', 'error')
     }
-  }, [])
+  }, [loadGameState])
 
   const setWalletConnection = useCallback(async (connected: boolean, address?: string) => {
     setGameState((prev) => ({

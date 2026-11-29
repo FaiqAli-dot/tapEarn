@@ -5,9 +5,9 @@ import { apiService } from '../services/api'
 import type { LeaderboardEntry, LeaderboardMyRank, LeaderboardType } from '../types/game'
 
 const TABS: { type: LeaderboardType; label: string; icon: typeof Trophy }[] = [
-  { type: 'points', label: 'Most Points', icon: Trophy },
-  { type: 'clicks', label: 'Most Clicks', icon: Zap },
-  { type: 'referrals', label: 'Most Referrals', icon: Users },
+  { type: 'points', label: 'Points', icon: Trophy },
+  { type: 'clicks', label: 'Taps', icon: Zap },
+  { type: 'referrals', label: 'Invites', icon: Users },
 ]
 
 function displayName(entry: LeaderboardEntry): string {
@@ -29,6 +29,7 @@ const LeaderboardScreen: React.FC = () => {
   const [myRank, setMyRank] = useState<LeaderboardMyRank | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [rankFlash, setRankFlash] = useState(false)
 
   const loadLeaderboard = useCallback(async (type: LeaderboardType) => {
     setLoading(true)
@@ -37,6 +38,13 @@ const LeaderboardScreen: React.FC = () => {
       const result = await apiService.getLeaderboard(type, 20)
       setEntries(result.data)
       setMyRank(result.myRank)
+      const key = `yorza_rank_${type}`
+      const previous = sessionStorage.getItem(key)
+      if (previous && result.myRank && previous !== String(result.myRank.rank)) {
+        setRankFlash(true)
+        window.setTimeout(() => setRankFlash(false), 1600)
+      }
+      if (result.myRank) sessionStorage.setItem(key, String(result.myRank.rank))
     } catch (err: any) {
       setError(err?.message || 'Failed to load leaderboard')
       setEntries([])
@@ -75,7 +83,7 @@ const LeaderboardScreen: React.FC = () => {
       </div>
 
       {myRank && (
-        <div className="tg-card p-4 mb-4 bg-gradient-to-r from-blue-50 to-indigo-50 border border-blue-100">
+        <div className={`tg-card p-4 mb-4 border ${rankFlash ? 'border-[#e8c547]' : 'border-white/10'}`}>
           <div className="flex items-center justify-between">
             <div className="flex items-center space-x-3">
               <Medal className="w-6 h-6 text-blue-600" />
@@ -110,7 +118,19 @@ const LeaderboardScreen: React.FC = () => {
               <p>No rankings yet. Be the first!</p>
             </div>
           ) : (
-            entries.map((entry, index) => (
+            <>
+            {entries.length > 3 && (
+              <div className="grid grid-cols-3 gap-2 mb-3">
+                {entries.slice(0, 3).map((entry) => (
+                  <div key={entry.rank} className="tg-card p-3 text-center">
+                    <div className="text-xs text-[#e8c547]">#{entry.rank}</div>
+                    <div className="text-sm font-semibold truncate">{displayName(entry)}</div>
+                    <div className="text-xs text-white/60">{entry.score.toLocaleString()}</div>
+                  </div>
+                ))}
+              </div>
+            )}
+            {(entries.length > 3 ? entries.slice(3) : entries).map((entry, index) => (
               <motion.div
                 key={`${entry.user.telegramId}-${entry.rank}`}
                 initial={{ opacity: 0, y: 10 }}
@@ -141,7 +161,8 @@ const LeaderboardScreen: React.FC = () => {
                   <span className="text-xs text-gray-500 ml-1">{scoreLabel(activeType)}</span>
                 </div>
               </motion.div>
-            ))
+            ))}
+            </>
           )}
         </div>
       )}

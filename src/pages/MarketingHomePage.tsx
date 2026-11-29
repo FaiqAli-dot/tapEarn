@@ -14,7 +14,7 @@ const features = [
   {
     icon: Users,
     title: 'Invite & grow',
-    body: 'Share your referral link. Friends join on TON testnet — you earn when they subscribe.'
+    body: 'Share your link. When a friend pays 100 Stars for their first month, you are owed 50 Stars, paid later in TON.'
   },
   {
     icon: Wallet,
@@ -62,9 +62,17 @@ const MarketingHomePage: React.FC = () => {
             The Telegram Mini App where taps, invites, and TON turn into YP.
           </h1>
           <p className="mt-5 text-base sm:text-lg text-white/60 max-w-lg leading-relaxed">
-            Open inside Telegram. Earn points, run referrals on TON testnet, and grow with
-            sponsored campaigns — all from {BOT_HANDLE}.
+            Open inside Telegram. Earn YP, invite friends, and subscribe for 100 Stars every 30 days.
           </p>
+          <div className="mt-8 w-40 h-72 rounded-[28px] border border-white/15 bg-black/40 mx-auto sm:mx-0 flex items-center justify-center" aria-hidden>
+            <div className="w-20 h-20 rounded-full bg-[#e8c547] shadow-[0_0_30px_rgba(232,197,71,0.45)]" />
+          </div>
+          <ul className="mt-6 space-y-2 text-sm text-white/75">
+            <li>2× tap power while subscribed</li>
+            <li>2,000 max energy</li>
+            <li>Member badge</li>
+            <li>100 Stars / 30 days</li>
+          </ul>
           <motion.div
             initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
@@ -122,9 +130,13 @@ const MarketingHomePage: React.FC = () => {
 
       <footer className="relative z-10 border-t border-white/10 px-5 sm:px-10 py-8 max-w-6xl mx-auto flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 text-sm text-white/40">
         <span className="font-yorza-display tracking-[0.2em] text-yorza-gold/70">YORZA</span>
-        <a href={BOT_URL} target="_blank" rel="noopener noreferrer" className="hover:text-yorza-cyan transition-colors">
-          Launch in Telegram → {BOT_HANDLE}
-        </a>
+        <span className="flex gap-4">
+          <a href={`${import.meta.env.BASE_URL}terms`} className="hover:text-yorza-cyan">Terms</a>
+          <a href={`${import.meta.env.BASE_URL}privacy`} className="hover:text-yorza-cyan">Privacy</a>
+          <a href={BOT_URL} target="_blank" rel="noopener noreferrer" className="hover:text-yorza-cyan transition-colors">
+            Launch in Telegram → {BOT_HANDLE}
+          </a>
+        </span>
       </footer>
     </div>
   )

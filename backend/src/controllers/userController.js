@@ -103,13 +103,15 @@ const completeDailyTask = async (telegramId, taskId) => {
 
 const UPGRADE_COSTS = {
   tap_power: 100,
-  offline_earning: 200,
   energy_regen: 150
 };
 
 const purchaseUpgrade = async (telegramId, upgradeId) => {
   const user = await User.findOne({ telegramId });
   if (!user) throw new Error('User not found');
+  if (upgradeId === 'offline_earning') {
+    throw new Error('Offline earning is no longer available');
+  }
 
   const cost = UPGRADE_COSTS[upgradeId];
   if (!cost) throw new Error('Invalid upgrade');
@@ -135,6 +137,13 @@ const getUserGameState = async (telegramId) => {
   if (!user) throw new Error('User not found');
 
   const currentEnergy = user.calculateCurrentEnergy();
+  let referrerCanReceiveTon = false;
+  if (user.referrerId) {
+    const referrer = await User.findOne({ telegramId: user.referrerId }).select(
+      'walletVerified walletAddress'
+    );
+    referrerCanReceiveTon = Boolean(referrer?.walletVerified && referrer?.walletAddress);
+  }
   const questStatus = getQuestStatus(user);
   const xp = buildXpSummary(user);
   const streak = buildStreakSummary(user);
@@ -144,9 +153,13 @@ const getUserGameState = async (telegramId) => {
   return {
     points: user.points,
     energy: currentEnergy,
-    maxEnergy: user.maxEnergy,
+    maxEnergy: user.effectiveMaxEnergy(),
+    baseMaxEnergy: user.maxEnergy,
     energyRegenRate: user.energyRegenRate,
     tapPower: user.tapPower,
+    effectiveTapPower: user.effectiveTapPower(),
+    referrerCanReceiveTon,
+    hasReferrer: Boolean(user.referrerId),
     offlineEarningRate: user.offlineEarningRate,
     offlineEarningMaxHours: user.offlineEarningMaxHours,
     totalTaps: user.totalTaps,

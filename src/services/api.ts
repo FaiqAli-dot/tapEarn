@@ -443,6 +443,27 @@ class ApiService {
     return this.request(`/payments/${paymentId}/confirm`, { method: 'POST' });
   }
 
+  async createStarsInvoice(): Promise<{
+    success: boolean
+    invoiceLink: string
+    paymentId: string
+    stars: number
+  }> {
+    return this.request('/payments/stars/invoice', { method: 'POST' });
+  }
+
+  async getStarsInvoice(paymentId: string): Promise<{
+    success: boolean
+    paymentId: string
+    status: string
+    stars: number
+    referrerShareStars: number
+    referrerShareStatus: string
+    subscriptionExpiresAt: string | null
+  }> {
+    return this.request(`/payments/stars/${encodeURIComponent(paymentId)}`);
+  }
+
   async getPaymentHistory() {
     return this.request('/payments/history');
   }

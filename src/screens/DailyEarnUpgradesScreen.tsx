@@ -242,15 +242,14 @@ const DailyEarnUpgradesScreen: React.FC<DailyEarnUpgradesScreenProps> = ({
                     />
                   </div>
                 )}
+                {(task.completed || task.readyToClaim) && (
                 <button
                   onClick={() => handleTaskComplete(task.id)}
-                  disabled={task.completed || (!task.readyToClaim && !task.completed)}
+                  disabled={task.completed}
                   className={`w-full mt-3 py-2 px-4 rounded-lg font-medium transition-all ${
                     task.completed
                       ? 'bg-green-100 text-green-700 cursor-not-allowed'
-                      : task.readyToClaim
-                      ? 'bg-blue-500 text-white hover:bg-blue-600'
-                      : 'bg-gray-200 text-gray-500 cursor-not-allowed'
+                      : 'bg-blue-500 text-white hover:bg-blue-600'
                   }`}
                 >
                   {task.completed ? (
@@ -258,12 +257,11 @@ const DailyEarnUpgradesScreen: React.FC<DailyEarnUpgradesScreenProps> = ({
                       <CheckCircle className="w-4 h-4 inline mr-2" />
                       Claimed
                     </>
-                  ) : task.readyToClaim ? (
-                    'Claim Reward'
                   ) : (
-                    'In Progress'
+                    'Claim Reward'
                   )}
                 </button>
+                )}
               </div>
             )})}
           </motion.div>
@@ -285,7 +283,8 @@ const DailyEarnUpgradesScreen: React.FC<DailyEarnUpgradesScreenProps> = ({
             {!campaignsLoading && campaigns.length === 0 && (
               <div className="tg-card p-8 text-center text-gray-500">
                 <Megaphone className="w-12 h-12 mx-auto mb-3 text-gray-300" />
-                <p>No active campaigns right now. Check back soon!</p>
+                <p>No sponsored campaigns today.</p>
+                <p className="text-sm mt-2">Invite a friend while you wait. New ads show up here.</p>
               </div>
             )}
             {campaigns.map((campaign) => {
@@ -295,8 +294,8 @@ const DailyEarnUpgradesScreen: React.FC<DailyEarnUpgradesScreenProps> = ({
                 <div key={campaign._id} className="tg-card p-4">
                   <div className="flex items-start justify-between mb-2">
                     <div>
-                      <span className="text-xs font-medium uppercase text-gray-500">
-                        {campaign.type === 'VIDEO' ? 'Video' : 'Sponsored'}
+                      <span className="text-xs font-medium uppercase tracking-wide text-[#e8c547]">
+                        {campaign.type === 'VIDEO' ? 'Sponsored video' : 'Sponsored'}
                       </span>
                       <h3 className="font-semibold text-gray-800">{campaign.title}</h3>
                       {campaign.description && (
@@ -360,9 +359,10 @@ const DailyEarnUpgradesScreen: React.FC<DailyEarnUpgradesScreenProps> = ({
               </div>
             )}
             {!upgradesLoading &&
-              upgrades.map((upgrade) => {
+              upgrades.filter((upgrade) => upgrade.id !== 'offline_earning').map((upgrade) => {
                 const isMaxLevel = upgrade.currentLevel >= upgrade.maxLevel
                 const canAfford = gameState.points >= upgrade.cost
+                const shortfall = Math.max(0, upgrade.cost - gameState.points)
                 const icon =
                   upgrade.id === 'tap_power' ? Zap : upgrade.id === 'offline_earning' ? Clock : TrendingUp
                 const IconComponent = icon
@@ -394,6 +394,16 @@ const DailyEarnUpgradesScreen: React.FC<DailyEarnUpgradesScreenProps> = ({
                         <div className="text-xs text-gray-500">{upgrade.effect}</div>
                       </div>
                     </div>
+                    <div className="flex gap-1 mb-3" aria-hidden>
+                      {Array.from({ length: upgrade.maxLevel }).map((_, index) => (
+                        <span
+                          key={index}
+                          className={`h-1.5 flex-1 rounded-full ${
+                            index < upgrade.currentLevel ? 'bg-[#e8c547]' : 'bg-white/10'
+                          }`}
+                        />
+                      ))}
+                    </div>
                     {!isMaxLevel ? (
                       <>
                         <div className="flex items-center justify-between text-sm mb-3">
@@ -409,7 +419,7 @@ const DailyEarnUpgradesScreen: React.FC<DailyEarnUpgradesScreenProps> = ({
                               : 'bg-gray-200 text-gray-500 cursor-not-allowed'
                           }`}
                         >
-                          {canAfford ? 'Upgrade' : 'Not Enough Points'}
+                          {canAfford ? 'Upgrade' : `${shortfall.toLocaleString()} YP to go`}
                         </button>
                       </>
                     ) : (

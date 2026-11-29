@@ -1,5 +1,6 @@
 import mongoose from 'mongoose';
 import { generateDailyQuests } from '../constants/quests.js';
+import { effectiveMaxEnergy, effectiveTapPower } from '../services/subscriptionPerk.js';
 
 const userSchema = new mongoose.Schema({
   // Telegram user info
@@ -150,7 +151,15 @@ userSchema.methods.calculateCurrentEnergy = function() {
   const diffInSeconds = (now - this.lastActive) / 1000;
   const energyRegenerated = Math.floor(diffInSeconds * this.energyRegenRate);
   
-  return Math.min(this.energy + energyRegenerated, this.maxEnergy);
+  return Math.min(this.energy + energyRegenerated, this.effectiveMaxEnergy());
+};
+
+userSchema.methods.effectiveTapPower = function effectiveTapPowerMethod() {
+  return effectiveTapPower(this);
+};
+
+userSchema.methods.effectiveMaxEnergy = function effectiveMaxEnergyMethod() {
+  return effectiveMaxEnergy(this);
 };
 
 // Method to use energy
@@ -184,6 +193,7 @@ userSchema.methods.completeDailyTask = function(taskId) {
 
 // Method to purchase upgrade
 userSchema.methods.purchaseUpgrade = function(upgradeId, cost) {
+  if (upgradeId === 'offline_earning') return false;
   if (this.points < cost) return false;
   
   this.points -= cost;
@@ -192,12 +202,12 @@ userSchema.methods.purchaseUpgrade = function(upgradeId, cost) {
     case 'tap_power':
       this.tapPower = Math.min(this.tapPower + 1, 5);
       break;
-    case 'offline_earning':
-      this.offlineEarningRate = Math.min(this.offlineEarningRate + 4, 20);
-      break;
     case 'energy_regen':
       this.energyRegenRate = Math.min(this.energyRegenRate + 1, 10);
       break;
+    default:
+      this.points += cost;
+      return false;
   }
   
   return true;
@@ -229,16 +239,7 @@ userSchema.methods.getAvailableUpgrades = function() {
       cost: 100,
       currentLevel: this.tapPower,
       maxLevel: 5,
-      effect: `+1 point per tap (${this.tapPower}/5)`
-    },
-    {
-      id: 'offline_earning',
-      title: 'Offline Earning',
-      description: 'Increase offline earning rate',
-      cost: 200,
-      currentLevel: Math.floor(this.offlineEarningRate / 4),
-      maxLevel: 5,
-      effect: `+4 points/hour offline (${this.offlineEarningRate}/20)`
+      effect: `${this.tapPower} → ${Math.min(this.tapPower + 1, 5)} YP per tap`
     },
     {
       id: 'energy_regen',
@@ -247,7 +248,7 @@ userSchema.methods.getAvailableUpgrades = function() {
       cost: 150,
       currentLevel: this.energyRegenRate - 3, // Starting from 3
       maxLevel: 7,
-      effect: `+1 energy/second (${this.energyRegenRate}/10)`
+      effect: `${this.energyRegenRate} → ${Math.min(this.energyRegenRate + 1, 10)} energy/second`
     }
   ];
 };

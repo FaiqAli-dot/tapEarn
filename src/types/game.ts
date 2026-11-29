@@ -3,10 +3,12 @@ export interface GameState {
   points: number
   energy: number
   maxEnergy: number
+  baseMaxEnergy?: number
   energyRegenRate: number // points per second
   
   // Upgrades
-  tapPower: number // points per tap (1-5)
+  tapPower: number // stored free-user tap power (1-5)
+  effectiveTapPower?: number // includes 2× while subscribed
   offlineEarningRate: number // points per hour
   offlineEarningMaxHours: number // max hours for offline earning
   
@@ -42,6 +44,8 @@ export interface GameState {
     activatedAt?: string | null
     firstCommissionConsumed?: boolean
   }
+  referrerCanReceiveTon?: boolean
+  hasReferrer?: boolean
 }
 
 export interface DailyTask {
@@ -236,6 +240,7 @@ export interface TelegramWebApp {
     isProgressVisible: boolean
     isActive: boolean
     onClick: (callback: () => void) => void
+    offClick?: (callback: () => void) => void
     show: () => void
     hide: () => void
     enable: () => void

@@ -34,7 +34,7 @@ const InviteFriendsScreen: React.FC<InviteFriendsScreenProps> = ({ gameState, re
   ).replace(/^@/, '')
   const link =
     referralLink || `https://t.me/${botUsername}?start=ref_${gameState.referralCode}`
-  const referralText = `🎮 Join TapEarn and earn points! Use my referral link:\n\n${link}`
+  const referralText = `Join YORZA. Tap, invite, and subscribe for 100 Stars.\n\n${link}`
 
   useEffect(() => {
     const load = async () => {
@@ -132,22 +132,20 @@ const InviteFriendsScreen: React.FC<InviteFriendsScreenProps> = ({ gameState, re
             {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
           </button>
         </div>
-        <div className="grid grid-cols-2 gap-2">
-          <button
-            onClick={handleShareTelegram}
-            className="tg-button flex items-center justify-center space-x-2 py-3"
-          >
-            <MessageCircle className="w-4 h-4" />
-            <span>Telegram</span>
-          </button>
-          <button
-            onClick={handleShareWhatsApp}
-            className="tg-button-secondary flex items-center justify-center space-x-2 py-3"
-          >
-            <ExternalLink className="w-4 h-4" />
-            <span>WhatsApp</span>
-          </button>
-        </div>
+        <button
+          onClick={handleShareTelegram}
+          className="tg-button w-full flex items-center justify-center space-x-2 py-3"
+        >
+          <MessageCircle className="w-4 h-4" />
+          <span>Share on Telegram</span>
+        </button>
+        <button
+          onClick={handleShareWhatsApp}
+          className="tg-button-secondary w-full mt-2 flex items-center justify-center space-x-2 py-3"
+        >
+          <ExternalLink className="w-4 h-4" />
+          <span>WhatsApp</span>
+        </button>
       </div>
 
       <div className="tg-card p-4 mb-6">
@@ -199,7 +197,7 @@ const InviteFriendsScreen: React.FC<InviteFriendsScreenProps> = ({ gameState, re
         <div className="space-y-2 text-sm text-gray-600">
           <p>1. Share your Telegram deep link with friends.</p>
           <p>2. When they open @YORZAEARNBOT with your link, they are linked as your referral.</p>
-          <p>3. When they pay a testnet TON subscription, you receive 50% of net (after fees) — not YP.</p>
+          <p>3. When they subscribe for 100 Stars, you are owed 50 Stars from that first month, paid in TON after settlement.</p>
           <p>4. Referrer assignment is permanent and cannot be changed.</p>
         </div>
       </div>
