@@ -16,16 +16,19 @@ npm install
 
 2. **Set up environment variables:**
 ```bash
-cp .env.example .env
+cp env.example .env
 ```
 
-3. **Configure your `.env` file:**
+3. **Configure your `.env` file** (see `env.example` for the full list). Minimum for local:
+
 ```env
 PORT=3001
 MONGODB_URI=mongodb://localhost:27017/tapearn
 TELEGRAM_BOT_TOKEN=your_bot_token_here
+JWT_SECRET=change-me-to-a-long-random-string
 FRONTEND_URL=http://localhost:3000
 NODE_ENV=development
+# Live checkout is Telegram Stars (STARS_SUBSCRIPTION_AMOUNT=100).
 ```
 
 ## Database Setup

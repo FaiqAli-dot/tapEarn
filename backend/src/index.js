@@ -1,11 +1,14 @@
 import dotenv from 'dotenv';
 import mongoose from 'mongoose';
 import connectDB, { stopMemoryMongo } from './config/db.js';
+import { assertProductionGuardrails } from './config/productionGuardrails.js';
 import { createApp } from './app.js';
 import { startTelegramBot, stopTelegramBot } from './bot/telegramBot.js';
 import { bootstrapAdminPanelUser } from './services/adminPanelService.js';
 
 dotenv.config();
+
+assertProductionGuardrails();
 
 const app = createApp();
 const PORT = process.env.PORT || 3001;

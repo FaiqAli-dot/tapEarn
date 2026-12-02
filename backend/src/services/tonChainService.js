@@ -5,6 +5,17 @@ import {
   getTonApiKey
 } from '../config/tonConfig.js';
 
+function assertTonChainMockAllowed() {
+  if (process.env.NODE_ENV === 'production' && process.env.TON_CHAIN_MOCK === 'true') {
+    throw new Error('TON_CHAIN_MOCK cannot be used when NODE_ENV=production');
+  }
+}
+
+function isTonChainMockEnabled() {
+  assertTonChainMockAllowed();
+  return process.env.TON_CHAIN_MOCK === 'true';
+}
+
 function rpcHeaders() {
   const key = getTonApiKey();
   return key ? { 'X-API-Key': key } : {};
@@ -77,7 +88,7 @@ function sourceOfInMsg(tx) {
  * Returns { found: boolean, valueNanoton?: string, fromAddress?: string, txHash?: string, outMsgs?: [] }
  */
 export async function verifyInboundTonPayment(params) {
-  if (process.env.TON_CHAIN_MOCK === 'true' && String(params.txHash || '').startsWith('mock-')) {
+  if (isTonChainMockEnabled() && String(params.txHash || '').startsWith('mock-')) {
     return {
       found: true,
       valueNanoton: String(params.minValueNanoton),
@@ -148,7 +159,7 @@ async function verifyInboundTonPaymentOnChain({
  * On TON, outs are typically on the same contract transaction as the inbound.
  */
 export async function verifyOutboundTonPayout(params) {
-  if (process.env.TON_CHAIN_MOCK === 'true' && String(params.txHash || '').startsWith('mock-')) {
+  if (isTonChainMockEnabled() && String(params.txHash || '').startsWith('mock-')) {
     if (String(params.txHash).startsWith('mock-fail-')) {
       return { found: false, reason: 'mock_forced_failure' };
     }
@@ -221,7 +232,7 @@ export async function discoverContractPaymentTx({
   exactValueNanoton,
   knownTxHash
 }) {
-  if (process.env.TON_CHAIN_MOCK === 'true') {
+  if (isTonChainMockEnabled()) {
     // Only invent a mock discovery when a BOC was submitted (no real hash yet)
     // or when a mock-* hash was already known. Never invent from thin air.
     if (knownTxHash && String(knownTxHash).startsWith('mock-fail-')) {

@@ -429,36 +429,6 @@ class ApiService {
     });
   }
 
-  async getPaymentQuote() {
-    return this.request('/payments/quote');
-  }
-
-  async createPaymentIntent() {
-    return this.request('/payments/intent', { method: 'POST' });
-  }
-
-  async getPayment(paymentId: string) {
-    return this.request(`/payments/${paymentId}`);
-  }
-
-  async submitPaymentTx(
-    paymentId: string,
-    inboundTxHash: string,
-    options: { inboundBoc?: string } = {}
-  ) {
-    return this.request(`/payments/${paymentId}/submit`, {
-      method: 'POST',
-      body: JSON.stringify({
-        inboundTxHash,
-        inboundBoc: options.inboundBoc,
-      }),
-    });
-  }
-
-  async confirmPayment(paymentId: string) {
-    return this.request(`/payments/${paymentId}/confirm`, { method: 'POST' });
-  }
-
   async createStarsInvoice(): Promise<{
     success: boolean
     invoiceLink: string

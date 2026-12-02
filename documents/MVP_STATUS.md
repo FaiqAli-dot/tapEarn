@@ -2,121 +2,67 @@
 
 **Product:** YORZA (Telegram Mini App via @YORZAEARNBOT)  
 **Repo:** `FaiqAli-dot/tapEarn`  
-**Audit date:** 2026-08-31  
-**Branch reviewed:** `main` (+ point-history / nav polish)
+**Audit date:** 2026-12-02  
 
-**Related:** [`IMPLEMENTATION_PLAN.md`](./IMPLEMENTATION_PLAN.md) · [`DEPLOYMENT.md`](./DEPLOYMENT.md) · [`LOCAL_DEV.md`](./LOCAL_DEV.md)
+**Related:** [`IMPLEMENTATION_PLAN.md`](./IMPLEMENTATION_PLAN.md) · [`LOCAL_DEV.md`](./LOCAL_DEV.md) · root [`README.md`](../README.md)
 
 ---
 
 ## Executive summary
 
-| Metric | Estimate |
-| --- | --- |
-| **Overall MVP completion** | **~75–85%** |
-| Telegram auth + bot | ~90% |
-| Referral system (direct, locked, 50% first payment) | ~85% |
-| Server-authoritative economy | ~85% |
-| Campaigns + quests + engagement | ~80% |
-| Leaderboards | ~90% |
-| TON wallet + proof + testnet subscription flow | ~70% |
-| Smart contract (production subscription split) | ~15% (draft only) |
-| Admin / ops dashboard | ~45% |
-| Production deployment | ~75% |
+Live checkout is **Telegram Stars (100 XTR / 30 days)**. YP is a **closed-loop off-chain** ledger. Referral rewards from a friend’s first Stars month are **50 Stars** of value, settled later in **TON** to a verified payout wallet. The FunC router at `0QArUl48x88i_NjfNbHTpPY2RZy5fEJZcbBltu6PPWQllvkH` is a **testnet reference only** — **mainnet is not deployed**.
 
-**Verdict:** The off-chain MVP is largely in place: JWT session auth, Telegram bot, locked one-level referrals, auditable `PointTransaction` ledger, tap/quest/campaign earning, leaderboards, TON Connect + wallet proof, and a **testnet** TON subscription payment flow with 50/50 referrer/treasury split authorization. Remaining work is mainly **full admin ops**, **production TON contract**, **UI polish / YORZA branding consistency**, and **hardening edge cases** before mainnet money.
+| Area | Status |
+| --- | --- |
+| Telegram auth + bot | Done |
+| Closed-loop YP economy (taps, quests, streaks, campaigns) | Done |
+| Stars subscription (100★ / 30d, 2× tap, 2k energy, badge) | Done |
+| Referrals (direct lock; 50★ first-month share → TON settle) | Done (admin settle path) |
+| TON Connect + `ton_proof` payout wallet | Done |
+| Testnet ReferralPayment V3.1.2 tooling | Done (not product checkout) |
+| Admin panel (campaigns, video codes, referral payouts) | Partial → improving |
+| Production hardening | In progress (this audit branch) |
 
 ---
 
 ## Stack today
 
-| Layer | Status | Notes |
-| --- | --- | --- |
-| Frontend | Done (shell) | React 18 + TS + Vite + Tailwind; GitHub Pages at `/tapEarn/` |
-| Backend | Strong | Express + Mongoose; JWT auth; rate limits; 41 automated tests |
-| Telegram Bot | Done | `/start`, `ref_CODE` deep links, Mini App button |
-| Database | Strong | User, Campaign, PointTransaction, Payment, ReferralReward, etc. |
-| TON Connect | Partial | Connect + ton-proof verify; testnet subscription intents |
-| Smart contract | Draft | `contracts/TapEarn.fc` — not aligned with subscription split; build last |
-| Deploy | Partial | Frontend on GitHub Pages; backend on Render (`yorza.onrender.com`) |
-
----
-
-## Checklist (original MVP §8)
-
-Legend: ✅ Done · 🟡 Partial · ❌ Not done
-
-| # | Item | Status | Notes |
-| ---: | --- | --- | --- |
-| 1 | Telegram Bot | ✅ | `telegramBot.js` — `/start`, referral param, Web App URL |
-| 2 | Telegram Mini App | ✅ | Routes, auth on load; @YORZAEARNBOT meta |
-| 3 | Telegram authentication | ✅ | HMAC `initData` verify + JWT; dev auth for local |
-| 4 | User registration | ✅ | Auth + `GET /users/init` |
-| 5 | Referral code generation | ✅ | Unique code on user create |
-| 6 | Referral link / deep linking | ✅ | `t.me/YORZAEARNBOT?start=ref_CODE` |
-| 7 | Referral tracking | ✅ | `referrerId` locked; self-referral blocked |
-| 8 | Click / earning system | ✅ | Server taps + sync; `PointTransaction` ledger |
-| 9 | Anti-cheat / rate limiting | 🟡 | Tap rate limit + energy clamp; general rate limit |
-| 10 | User dashboard | ✅ | Home, Profile, stats, earning history |
-| 11 | Leaderboard | ✅ | API + `LeaderboardScreen`; bottom nav tab |
-| 12 | TON Connect | ✅ | UI connect/disconnect |
-| 13 | Wallet storage | ✅ | `walletAddress` on User; wallet-only game-state sync |
-| 14 | Wallet verification | ✅ | TON proof challenge + verify |
-| 15 | TON contract | 🟡 | Draft FunC; off-chain testnet flow exists |
-| 16 | Subscription / payment | 🟡 | Testnet intent + confirm; legacy YP webhook for points |
-| 17 | Double-claim protection | ✅ | Idempotent `referenceId` on PointTransaction + Payment |
-| 18 | Backend ↔ TON integration | 🟡 | toncenter mock/verify in tests; testnet config |
-| 19 | Production deployment | 🟡 | GH Pages + Render; env vars documented |
-| 20 | Admin panel | 🟡 | Campaign admin + video codes; JWT `ADMIN_TELEGRAM_IDS` |
-
-**Rough score: 14 ✅ · 6 🟡 · 0 ❌**
-
----
-
-## Referral rule (product)
-
-| Rule | Status |
+| Layer | Notes |
 | --- | --- |
-| Only **direct** referrer earns | ✅ Multi-level test in `mvp.test.js` |
-| **50% of first payment** to referrer | ✅ `referralService.recordPayment` + TON split |
-| Referrer locked at signup | ✅ `applyReferralOnSignup` |
-| Self-referral blocked | ✅ Code + telegramId checks |
+| Frontend | React 18 + TS + Vite + Tailwind; GitHub Pages `/tapEarn/` |
+| Backend | Express + Mongoose on Render (`yorza.onrender.com`) |
+| Bot | `@YORZAEARNBOT` — `/start`, `ref_CODE`, Mini App button, Stars invoices |
+| Checkout | Telegram Stars (`XTR`) via Bot API |
+| TON | Wallet connect + ton_proof; optional testnet router scripts |
 
 ---
 
-## Security posture
+## Product rules (current)
 
-| Area | Status |
+| Rule | Implementation |
 | --- | --- |
-| Client cannot set points/taps/XP | ✅ `game-state` rejects economy fields |
-| `PATCH /users/update` whitelist | ✅ `ALLOWED_PROFILE_FIELDS` only |
-| API auth | ✅ Bearer JWT on user routes |
-| Payment webhook | ✅ `PAYMENT_WEBHOOK_SECRET` header |
-| Admin routes | ✅ `ADMIN_TELEGRAM_IDS` middleware |
-| Video-code admin UI | ✅ Backend JWT check (no hardcoded password) |
+| Subscription price | 100 Stars / 30 days (`STARS_SUBSCRIPTION_AMOUNT`) |
+| Subscriber perks | 2× tap power, 2,000 max energy, member badge |
+| YP | Off-chain only (`PointTransaction`); never an on-chain token |
+| Referral | Direct referrer locked at signup; self-referral blocked |
+| First-month referral | 50 Stars worth → pending TON payout after Stars confirm + verified wallet |
+| Payout wallet | Connect Wallet screen + ton_proof — not used to buy the subscription |
 
 ---
 
-## Navigation (YORZA spec)
+## Remaining before launch
 
-Bottom nav: **Home · Earn · Referrals · Leaderboard · Profile**  
-Wallet: link from Profile → Connect Wallet screen.
-
----
-
-## Remaining before “MVP complete”
-
-1. **Production TON contract** — 1 TON subscription → fee → 50% referrer / 50% owner (replace draft `TapEarn.fc`).
-2. **Mainnet deployment** — treasury wallet, indexer/RPC reliability, monitoring.
-3. **Full admin dashboard** — user search, audited balance adjustments, campaign analytics.
-4. **Branding pass** — consistent YORZA naming across all screens (in progress).
-5. **E2E manual QA** — Telegram WebApp on real device, Render + GH Pages together.
-6. **Optional:** push notifications, timed subscription expiry UI.
+1. Rotate any credentials that ever lived in git history (admin bootstrap defaults, bot token if ever real).
+2. Confirm Render env: `JWT_SECRET`, `TELEGRAM_BOT_TOKEN`, `MONGODB_URI`, no `ALLOW_DEV_AUTH` / `USE_MEMORY_MONGO` / `TON_CHAIN_MOCK`.
+3. Manual E2E on a real Telegram client: Stars invoice → confirm → perks → referral pending → admin TON settle.
+4. Optional: further admin analytics / monitoring.
 
 ---
 
 ## Test coverage
 
-Run: `cd backend && npm test`
+```bash
+cd backend && npm test
+```
 
-Covers: dev auth, referrals (self-ref, lock, 50%, no multi-level), taps, campaigns, leaderboards, admin ACL, payment webhook, engagement, rate limits, TON payment intents/confirm, point history.
+Covers: Telegram/dev auth, referrals, taps, campaigns, leaderboards, admin ACL, Stars invoices, admin referral payouts, production guardrails, TON payment intents/confirm under `TON_CHAIN_MOCK` (test only), rate limits.

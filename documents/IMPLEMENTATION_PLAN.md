@@ -1,6 +1,8 @@
 # TapEarn — Implementation Plan (Missing Work)
 
-**Goal:** Finish the off-chain MVP first, design game data/flows so the TON subscription contract plugs in later, then build the contract last.  
+> **Status (2026-12-02):** Live Mini App checkout is **Telegram Stars (100★ / 30 days)**. YP stays off-chain. Referral first-month share is **50 Stars** settled in TON to a verified wallet. The TON ReferralPayment contract is a **testnet reference** (`0QArUl48x88i_NjfNbHTpPY2RZy5fEJZcbBltu6PPWQllvkH`); **mainnet is not deployed**. Sections below that describe “1 TON subscription checkout” are historical planning notes — do not treat them as the live product path. See root `README.md` and `MVP_STATUS.md`.
+
+**Goal (original):** Finish the off-chain MVP first, design game data/flows so the TON subscription contract plugs in later, then build the contract last.  
 **Related:** [`MVP_STATUS.md`](./MVP_STATUS.md)  
 **Updated:** 2026-08-26
 
