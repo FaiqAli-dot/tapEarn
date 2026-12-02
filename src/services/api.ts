@@ -113,6 +113,22 @@ export interface AdminCampaignStats {
   status: string;
 }
 
+export interface AdminReferralPayout {
+  paymentId: string;
+  confirmedAt: string | null;
+  fragmentHoldEndsAt: string | null;
+  isCleared21Days: boolean;
+  referrerTelegramId: string | null;
+  referrerUsername: string | null;
+  referrerWalletAddress: string | null;
+  referrerShareStars: number;
+  referrerShareStatus: 'PENDING' | 'SETTLED' | 'NONE' | string;
+  settlementTxHash: string | null;
+  settledAt?: string | null;
+  explorerUrl?: string | null;
+  referredUserId?: string | null;
+}
+
 class ApiService {
   private userId: string | null = null;
   private sessionToken: string | null = null;
@@ -573,6 +589,23 @@ class ApiService {
 
   async adminCampaignStats(id: string): Promise<AdminCampaignStats> {
     const result = await this.request(`/admin/campaigns/${id}/stats`, {}, 'admin-panel');
+    return result.data;
+  }
+
+  async adminListReferralPayouts(): Promise<AdminReferralPayout[]> {
+    const result = await this.request('/admin-panel/referral-payouts', {}, 'admin-panel');
+    return result.data;
+  }
+
+  async adminSettleReferralPayout(
+    paymentId: string,
+    txHash: string
+  ): Promise<AdminReferralPayout> {
+    const result = await this.request(
+      `/admin-panel/referral-payouts/${encodeURIComponent(paymentId)}/settle`,
+      { method: 'POST', body: JSON.stringify({ txHash }) },
+      'admin-panel'
+    );
     return result.data;
   }
 }

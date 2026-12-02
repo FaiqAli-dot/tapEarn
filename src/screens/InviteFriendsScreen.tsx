@@ -27,6 +27,7 @@ const InviteFriendsScreen: React.FC<InviteFriendsScreenProps> = ({ gameState, re
   const [referredBy, setReferredBy] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [tonPayouts, setTonPayouts] = useState<any[]>([])
+  const [starsPayouts, setStarsPayouts] = useState<any[]>([])
   const [subscriptions, setSubscriptions] = useState<any[]>([])
 
   const botUsername = (
@@ -46,6 +47,7 @@ const InviteFriendsScreen: React.FC<InviteFriendsScreenProps> = ({ gameState, re
         try {
           const history = await apiService.getPaymentHistory()
           setTonPayouts(history.data?.referralTonPayouts || [])
+          setStarsPayouts(history.data?.starsReferralPayouts || [])
           setSubscriptions(history.data?.subscriptions || [])
         } catch {
           /* payment history optional until wallet flow used */
@@ -202,15 +204,46 @@ const InviteFriendsScreen: React.FC<InviteFriendsScreenProps> = ({ gameState, re
         </div>
       </div>
 
-      {(tonPayouts.length > 0 || subscriptions.length > 0) && (
+      {(starsPayouts.length > 0 || tonPayouts.length > 0 || subscriptions.length > 0) && (
         <div className="tg-card p-4 mt-4">
           <h3 className="text-lg font-semibold text-gray-800 mb-3 flex items-center gap-2">
             <Coins className="w-5 h-5 text-amber-600" />
-            TON Testnet Referral Payments
+            Referral Payout History
           </h3>
+          {starsPayouts.length > 0 && (
+            <div className="space-y-2 mb-4">
+              <p className="text-xs text-gray-500">50-Star referral shares (paid in TON after settlement)</p>
+              {starsPayouts.map((p) => (
+                <div key={p.id} className="p-3 bg-gray-50 rounded-lg text-sm">
+                  <div className="flex justify-between gap-2">
+                    <span>
+                      {p.label ||
+                        (p.status === 'SETTLED'
+                          ? '50 Stars settled'
+                          : '50 Stars owed (pending settlement)')}
+                    </span>
+                    <span className="text-xs font-medium shrink-0">{p.status}</span>
+                  </div>
+                  {p.status === 'SETTLED' && (p.settlementTxHash || p.explorerUrl) && (
+                    <button
+                      className="text-blue-600 text-xs underline mt-1"
+                      onClick={() =>
+                        window.open(
+                          p.explorerUrl || tonExplorerTxUrl(p.settlementTxHash),
+                          '_blank'
+                        )
+                      }
+                    >
+                      View on testnet explorer
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
           {tonPayouts.length > 0 && (
             <div className="space-y-2 mb-4">
-              <p className="text-xs text-gray-500">Referral TON payouts (separate from YP earnings)</p>
+              <p className="text-xs text-gray-500">Legacy on-chain TON referral payouts</p>
               {tonPayouts.map((p) => (
                 <div key={p.id} className="p-3 bg-gray-50 rounded-lg text-sm">
                   <div className="flex justify-between">

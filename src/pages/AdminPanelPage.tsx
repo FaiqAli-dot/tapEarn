@@ -2,6 +2,9 @@ import React, { useCallback, useEffect, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
   BarChart3,
+  Coins,
+  Copy,
+  Check,
   EyeOff,
   KeyRound,
   LogOut,
@@ -12,9 +15,14 @@ import {
   Trash2,
   Video
 } from 'lucide-react'
-import { apiService, type AdminCampaign, type AdminCampaignStats } from '../services/api'
+import {
+  apiService,
+  type AdminCampaign,
+  type AdminCampaignStats,
+  type AdminReferralPayout
+} from '../services/api'
 
-type Tab = 'ads' | 'videos' | 'credentials'
+type Tab = 'ads' | 'videos' | 'payouts' | 'credentials'
 
 interface VideoCodeRow {
   _id?: string
@@ -58,6 +66,9 @@ const AdminPanelPage: React.FC = () => {
   const [tab, setTab] = useState<Tab>('ads')
   const [campaigns, setCampaigns] = useState<AdminCampaign[]>([])
   const [videos, setVideos] = useState<VideoCodeRow[]>([])
+  const [payouts, setPayouts] = useState<AdminReferralPayout[]>([])
+  const [settleHashes, setSettleHashes] = useState<Record<string, string>>({})
+  const [copiedWallet, setCopiedWallet] = useState<string | null>(null)
   const [editingAd, setEditingAd] = useState<Partial<AdminCampaign> | null>(null)
   const [editingVideo, setEditingVideo] = useState<VideoCodeRow | null>(null)
   const [statsMap, setStatsMap] = useState<Record<string, AdminCampaignStats | null>>({})
@@ -81,6 +92,11 @@ const AdminPanelPage: React.FC = () => {
   const refreshVideos = useCallback(async () => {
     const list = await apiService.getAllVideoCodes('admin-panel')
     setVideos(list)
+  }, [])
+
+  const refreshPayouts = useCallback(async () => {
+    const list = await apiService.adminListReferralPayouts()
+    setPayouts(list)
   }, [])
 
   useEffect(() => {
@@ -115,7 +131,47 @@ const AdminPanelPage: React.FC = () => {
     if (!authed) return
     refreshCampaigns().catch(() => showBanner('err', 'Failed to load campaigns'))
     refreshVideos().catch(() => showBanner('err', 'Failed to load video codes'))
-  }, [authed, refreshCampaigns, refreshVideos])
+    refreshPayouts().catch(() => showBanner('err', 'Failed to load referral payouts'))
+  }, [authed, refreshCampaigns, refreshVideos, refreshPayouts])
+
+  const payoutStatusLabel = (p: AdminReferralPayout) => {
+    if (p.referrerShareStatus === 'SETTLED') return 'Settled'
+    if (p.referrerShareStatus === 'PENDING' && p.isCleared21Days) return 'Ready to Pay'
+    return '21-Day Hold'
+  }
+
+  const copyWallet = async (address: string) => {
+    try {
+      await navigator.clipboard.writeText(address)
+      setCopiedWallet(address)
+      window.setTimeout(() => setCopiedWallet(null), 2000)
+    } catch {
+      showBanner('err', 'Could not copy wallet')
+    }
+  }
+
+  const settlePayout = async (paymentId: string) => {
+    const txHash = (settleHashes[paymentId] || '').trim()
+    if (!txHash) {
+      showBanner('err', 'Paste a TON transfer txHash first')
+      return
+    }
+    setBusy(true)
+    try {
+      await apiService.adminSettleReferralPayout(paymentId, txHash)
+      setSettleHashes((prev) => {
+        const next = { ...prev }
+        delete next[paymentId]
+        return next
+      })
+      showBanner('ok', 'Marked settled')
+      await refreshPayouts()
+    } catch (err: any) {
+      showBanner('err', err?.message || 'Settle failed')
+    } finally {
+      setBusy(false)
+    }
+  }
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -353,6 +409,7 @@ const AdminPanelPage: React.FC = () => {
             [
               { id: 'ads' as Tab, label: 'Monetized ads', icon: Megaphone },
               { id: 'videos' as Tab, label: 'Video codes', icon: Video },
+              { id: 'payouts' as Tab, label: 'Referral Payouts', icon: Coins },
               { id: 'credentials' as Tab, label: 'Credentials', icon: KeyRound }
             ] as const
           ).map(({ id, label, icon: Icon }) => (
@@ -662,6 +719,134 @@ const AdminPanelPage: React.FC = () => {
                 </div>
               ))}
             </div>
+          </section>
+        )}
+
+        {tab === 'payouts' && (
+          <section>
+            <div className="flex items-center justify-between mb-4 gap-3">
+              <div>
+                <h2 className="font-yorza-body text-lg font-semibold">Referral Payouts</h2>
+                <p className="text-xs text-white/40 mt-1">
+                  Pending 50-Star shares — settle with a testnet TON transfer tx hash after the 21-day Fragment hold.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  refreshPayouts().catch(() => showBanner('err', 'Failed to refresh payouts'))
+                }
+                className="px-3 py-2 text-sm border border-white/15 text-white/70 hover:border-yorza-cyan/50"
+              >
+                Refresh
+              </button>
+            </div>
+
+            {payouts.length === 0 ? (
+              <p className="text-white/40 text-sm">No Stars referral payouts yet.</p>
+            ) : (
+              <div className="overflow-x-auto border border-white/10">
+                <table className="w-full text-sm text-left min-w-[720px]">
+                  <thead className="text-xs uppercase tracking-wide text-white/40 border-b border-white/10">
+                    <tr>
+                      <th className="px-3 py-3 font-medium">Referrer</th>
+                      <th className="px-3 py-3 font-medium">Verified TON Wallet</th>
+                      <th className="px-3 py-3 font-medium">Amount</th>
+                      <th className="px-3 py-3 font-medium">Status</th>
+                      <th className="px-3 py-3 font-medium">Settle</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {payouts.map((p) => {
+                      const label = payoutStatusLabel(p)
+                      const badgeClass =
+                        label === 'Settled'
+                          ? 'border-yorza-cyan/40 bg-yorza-cyan/10 text-yorza-cyan'
+                          : label === 'Ready to Pay'
+                            ? 'border-yorza-gold/50 bg-yorza-gold/10 text-yorza-gold'
+                            : 'border-white/20 bg-white/5 text-white/60'
+                      return (
+                        <tr key={p.paymentId} className="border-b border-white/5 align-top">
+                          <td className="px-3 py-3">
+                            <p className="font-medium">
+                              {p.referrerUsername ? `@${p.referrerUsername}` : '—'}
+                            </p>
+                            <p className="text-xs text-white/40 font-mono mt-0.5">
+                              {p.referrerTelegramId || 'unknown'}
+                            </p>
+                          </td>
+                          <td className="px-3 py-3">
+                            {p.referrerWalletAddress ? (
+                              <div className="flex items-start gap-2 max-w-[220px]">
+                                <span className="font-mono text-xs break-all text-white/80">
+                                  {p.referrerWalletAddress}
+                                </span>
+                                <button
+                                  type="button"
+                                  title="Copy wallet"
+                                  onClick={() => copyWallet(p.referrerWalletAddress!)}
+                                  className="shrink-0 p-1.5 border border-white/15 text-white/60 hover:text-yorza-cyan"
+                                >
+                                  {copiedWallet === p.referrerWalletAddress ? (
+                                    <Check className="w-3.5 h-3.5" />
+                                  ) : (
+                                    <Copy className="w-3.5 h-3.5" />
+                                  )}
+                                </button>
+                              </div>
+                            ) : (
+                              <span className="text-white/30 text-xs">No verified wallet</span>
+                            )}
+                          </td>
+                          <td className="px-3 py-3 whitespace-nowrap">
+                            {p.referrerShareStars || 50} Stars
+                          </td>
+                          <td className="px-3 py-3">
+                            <span
+                              className={`inline-block text-xs px-2 py-1 border ${badgeClass}`}
+                            >
+                              {label}
+                            </span>
+                            {p.referrerShareStatus === 'SETTLED' && p.settlementTxHash && (
+                              <p className="text-[10px] font-mono text-white/40 mt-1 break-all">
+                                {p.settlementTxHash}
+                              </p>
+                            )}
+                          </td>
+                          <td className="px-3 py-3">
+                            {p.referrerShareStatus === 'PENDING' ? (
+                              <div className="flex flex-col sm:flex-row gap-2 min-w-[200px]">
+                                <input
+                                  className="yorza-input text-xs font-mono py-1.5"
+                                  placeholder="TON txHash"
+                                  value={settleHashes[p.paymentId] || ''}
+                                  onChange={(e) =>
+                                    setSettleHashes((prev) => ({
+                                      ...prev,
+                                      [p.paymentId]: e.target.value
+                                    }))
+                                  }
+                                />
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => settlePayout(p.paymentId)}
+                                  className="yorza-cta shrink-0 px-3 py-1.5 text-xs font-semibold text-black whitespace-nowrap"
+                                >
+                                  Mark Settled
+                                </button>
+                              </div>
+                            ) : (
+                              <span className="text-white/30 text-xs">—</span>
+                            )}
+                          </td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </section>
         )}
 
