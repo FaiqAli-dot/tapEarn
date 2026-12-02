@@ -18,7 +18,8 @@ import { buildStreakSummary } from '../services/streakService.js';
 import { buildMilestoneSummary } from '../services/milestoneService.js';
 import { getUtcDateString } from '../utils/dateUtils.js';
 
-const ALLOWED_PROFILE_FIELDS = ['username', 'firstName', 'lastName', 'walletAddress', 'walletConnected'];
+// Wallet address / verification must go through ton_proof — never via profile PATCH.
+const ALLOWED_PROFILE_FIELDS = ['username', 'firstName', 'lastName', 'walletConnected'];
 
 const getOrCreateUser = async (telegramId, userData = {}) => {
   try {

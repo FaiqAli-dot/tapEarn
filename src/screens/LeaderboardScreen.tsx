@@ -125,6 +125,11 @@ const LeaderboardScreen: React.FC = () => {
                   <div key={entry.rank} className="tg-card p-3 text-center">
                     <div className="text-xs text-[#e8c547]">#{entry.rank}</div>
                     <div className="text-sm font-semibold truncate">{displayName(entry)}</div>
+                    {entry.isSubscriber && (
+                      <div className="mt-1 inline-block text-[9px] uppercase tracking-wider font-semibold bg-[#e8c547] text-[#050505] rounded px-1.5 py-0.5">
+                        Member
+                      </div>
+                    )}
                     <div className="text-xs text-white/60">{entry.score.toLocaleString()}</div>
                   </div>
                 ))}
@@ -154,7 +159,14 @@ const LeaderboardScreen: React.FC = () => {
                   >
                     {entry.rank}
                   </div>
-                  <span className="font-medium text-gray-800 truncate">{displayName(entry)}</span>
+                  <div className="min-w-0 flex items-center gap-2">
+                    <span className="font-medium text-gray-800 truncate">{displayName(entry)}</span>
+                    {entry.isSubscriber && (
+                      <span className="shrink-0 text-[9px] uppercase tracking-wider font-semibold bg-[#e8c547] text-[#050505] rounded px-1.5 py-0.5">
+                        Member
+                      </span>
+                    )}
+                  </div>
                 </div>
                 <div className="text-right flex-shrink-0 ml-2">
                   <span className="font-bold text-gray-800">{entry.score.toLocaleString()}</span>

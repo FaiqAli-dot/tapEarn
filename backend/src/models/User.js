@@ -195,21 +195,22 @@ userSchema.methods.completeDailyTask = function(taskId) {
 userSchema.methods.purchaseUpgrade = function(upgradeId, cost) {
   if (upgradeId === 'offline_earning') return false;
   if (this.points < cost) return false;
-  
-  this.points -= cost;
-  
+
   switch (upgradeId) {
     case 'tap_power':
+      if (this.tapPower >= 5) return false;
+      this.points -= cost;
       this.tapPower = Math.min(this.tapPower + 1, 5);
       break;
     case 'energy_regen':
+      if (this.energyRegenRate >= 10) return false;
+      this.points -= cost;
       this.energyRegenRate = Math.min(this.energyRegenRate + 1, 10);
       break;
     default:
-      this.points += cost;
       return false;
   }
-  
+
   return true;
 };
 

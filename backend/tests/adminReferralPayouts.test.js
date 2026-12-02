@@ -10,8 +10,8 @@ import Payment from '../src/models/Payment.js';
 import AdminPanelUser from '../src/models/AdminPanelUser.js';
 import { bootstrapAdminPanelUser } from '../src/services/adminPanelService.js';
 
-const TEST_BOOTSTRAP_USERNAME = 'referral-admin';
-const TEST_BOOTSTRAP_PASSWORD = 'test-referral-admin-pass-1';
+const TEST_BOOTSTRAP_USERNAME = 'testadmin-referral-payouts';
+const TEST_BOOTSTRAP_PASSWORD = 'test-bootstrap-pass-referral-1';
 
 let memoryServer;
 let app;

@@ -4,8 +4,11 @@
 
 :root {
   --border: 214.3 31.8% 91.4%;
-  --background: 0 0% 100%;
-  --foreground: 222.2 84% 4.9%;
+  --background: 0 0% 2%;
+  --foreground: 40 20% 95%;
+  --yorza-ink: #050505;
+  --yorza-gold: #e8c547;
+  --yorza-cyan: #2ef2ff;
 }
 
 @layer base {
@@ -13,8 +16,11 @@
     @apply border-gray-200;
   }
   
+  html,
   body {
-    @apply bg-background text-foreground font-telegram;
+    background: #050505;
+    color: #f4f1ea;
+    font-family: Outfit, system-ui, sans-serif;
     font-feature-settings: "rlig" 1, "calt" 1;
   }
   
@@ -98,7 +104,12 @@
   }
   
   .nav-item:not(.active) {
-    @apply text-gray-500 hover:text-gray-700 hover:bg-gray-100;
+    color: rgba(244, 241, 234, 0.45);
+  }
+
+  .nav-item:not(.active):hover {
+    color: rgba(244, 241, 234, 0.75);
+    background-color: rgba(255, 255, 255, 0.06);
   }
 }
 

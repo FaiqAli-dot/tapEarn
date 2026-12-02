@@ -1,11 +1,11 @@
 import {
-  listActiveCampaigns,
+  listActiveCampaignsForUser,
   completeCampaign
 } from '../services/campaignService.js';
 
 export async function listCampaigns(req, res) {
   try {
-    const campaigns = await listActiveCampaigns();
+    const campaigns = await listActiveCampaignsForUser(req.telegramId);
     res.json({ success: true, data: campaigns });
   } catch (error) {
     console.error('listCampaigns error:', error);

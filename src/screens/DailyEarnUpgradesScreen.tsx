@@ -8,7 +8,6 @@ import {
   Calendar,
   Zap,
   TrendingUp,
-  Clock,
   Play,
   CheckCircle,
   Crown,
@@ -16,6 +15,8 @@ import {
   ExternalLink,
   Loader2,
 } from 'lucide-react'
+
+const UPGRADE_IDS = new Set(['tap_power', 'energy_regen'])
 
 interface DailyEarnUpgradesScreenProps {
   gameState: GameState
@@ -62,6 +63,9 @@ const DailyEarnUpgradesScreen: React.FC<DailyEarnUpgradesScreenProps> = ({
     try {
       const list = await apiService.getCampaigns()
       setCampaigns(list)
+      setCompletedCampaignIds(
+        new Set(list.filter((c) => c.completed).map((c) => c._id))
+      )
     } catch (error) {
       console.error('Failed to load campaigns:', error)
     } finally {
@@ -359,18 +363,14 @@ const DailyEarnUpgradesScreen: React.FC<DailyEarnUpgradesScreenProps> = ({
               </div>
             )}
             {!upgradesLoading &&
-              upgrades.filter((upgrade) => upgrade.id !== 'offline_earning').map((upgrade) => {
+              upgrades.filter((upgrade) => UPGRADE_IDS.has(upgrade.id)).map((upgrade) => {
                 const isMaxLevel = upgrade.currentLevel >= upgrade.maxLevel
                 const canAfford = gameState.points >= upgrade.cost
                 const shortfall = Math.max(0, upgrade.cost - gameState.points)
-                const icon =
-                  upgrade.id === 'tap_power' ? Zap : upgrade.id === 'offline_earning' ? Clock : TrendingUp
-                const IconComponent = icon
+                const IconComponent = upgrade.id === 'tap_power' ? Zap : TrendingUp
                 const color =
                   upgrade.id === 'tap_power'
                     ? 'from-blue-500 to-blue-600'
-                    : upgrade.id === 'offline_earning'
-                    ? 'from-green-500 to-green-600'
                     : 'from-purple-500 to-purple-600'
 
                 return (
