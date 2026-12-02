@@ -85,11 +85,14 @@ export function createApp() {
 
   app.use((error, req, res, next) => {
     console.error('Unhandled error:', error);
-    res.status(500).json({
+    const body = {
       success: false,
-      error: 'Internal server error',
-      message: error.message
-    });
+      error: 'Internal server error'
+    };
+    if (process.env.NODE_ENV !== 'production') {
+      body.message = error.message;
+    }
+    res.status(500).json(body);
   });
 
   app.use('*', (req, res) => {

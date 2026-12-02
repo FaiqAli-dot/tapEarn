@@ -5,13 +5,12 @@ import { ADMIN_PANEL_TOKEN_TYPE } from '../constants/adminPanel.js';
 
 const BCRYPT_ROUNDS = 12;
 export { ADMIN_PANEL_TOKEN_TYPE };
-export const DEFAULT_BOOTSTRAP_USERNAME = 'faiq';
-export const DEFAULT_BOOTSTRAP_PASSWORD = 'Devil345';
 export const DEFAULT_SPONSORED_AD_REWARD = 100;
 
 /**
  * Seed the first admin-panel user when none exist.
- * Does not re-seed if a panel user already exists.
+ * Requires ADMIN_PANEL_BOOTSTRAP_USERNAME and ADMIN_PANEL_BOOTSTRAP_PASSWORD.
+ * Does not re-seed if a panel user already exists. Never falls back to defaults.
  */
 export async function bootstrapAdminPanelUser() {
   const existing = await AdminPanelUser.countDocuments();
@@ -19,17 +18,24 @@ export async function bootstrapAdminPanelUser() {
     return { seeded: false, reason: 'already_exists' };
   }
 
-  const username = (
-    process.env.ADMIN_PANEL_BOOTSTRAP_USERNAME ||
-    DEFAULT_BOOTSTRAP_USERNAME
-  )
-    .trim()
-    .toLowerCase();
-  const password =
-    process.env.ADMIN_PANEL_BOOTSTRAP_PASSWORD || DEFAULT_BOOTSTRAP_PASSWORD;
+  const rawUsername = process.env.ADMIN_PANEL_BOOTSTRAP_USERNAME;
+  const rawPassword = process.env.ADMIN_PANEL_BOOTSTRAP_PASSWORD;
+
+  if (!rawUsername || !rawPassword) {
+    console.warn(
+      'Admin panel bootstrap skipped: set ADMIN_PANEL_BOOTSTRAP_USERNAME and ADMIN_PANEL_BOOTSTRAP_PASSWORD to seed the first panel user when the DB has none.'
+    );
+    return { seeded: false, reason: 'missing_env' };
+  }
+
+  const username = String(rawUsername).trim().toLowerCase();
+  const password = String(rawPassword);
 
   if (!username || !password) {
-    throw new Error('Admin panel bootstrap username/password cannot be empty');
+    console.warn(
+      'Admin panel bootstrap skipped: ADMIN_PANEL_BOOTSTRAP_USERNAME and ADMIN_PANEL_BOOTSTRAP_PASSWORD must be non-empty.'
+    );
+    return { seeded: false, reason: 'missing_env' };
   }
 
   const passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);

@@ -25,7 +25,6 @@ async function start() {
   const server = app.listen(PORT, '0.0.0.0', () => {
     console.log(`🚀 TapEarn Backend Server running on port ${PORT}`);
     console.log(`🌐 Environment: ${process.env.NODE_ENV || 'development'}`);
-    console.log(`🔗 MongoDB: ${process.env.MONGODB_URI || 'mongodb://localhost:27017/tapearn'}`);
     startTelegramBot();
   });
 
