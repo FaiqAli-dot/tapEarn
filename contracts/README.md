@@ -1,6 +1,19 @@
-# YORZA V3 — Non-Custodial TON Subscription Payment Router (Testnet)
+# YORZA — ReferralPayment router (TON testnet)
 
-**MAINNET NOT DEPLOYED** — testnet-only deployment.
+**MAINNET NOT DEPLOYED.**
+
+Production Mini App checkout uses **Telegram Stars (XTR)** for the 100★ / 30-day subscription. This FunC router is the **testnet reference** for fee-aware referral/treasury splits when settling referral value in TON — not the live Stars invoice path.
+
+## Active testnet reference — V3.1.2
+
+| Item | Value |
+| --- | --- |
+| Contract source | `ReferralPayment.fc` |
+| Version | **V3.1.2** (fee-aware; `sweep_excess` mode-128) |
+| Address | `0QArUl48x88i_NjfNbHTpPY2RZy5fEJZcbBltu6PPWQllvkH` |
+| Explorer | https://testnet.tonscan.org/address/0QArUl48x88i_NjfNbHTpPY2RZy5fEJZcbBltu6PPWQllvkH |
+
+Point `TON_TESTNET_REFERRAL_CONTRACT_ADDRESS` at this address for testnet work. See `docs/ton-subscription-testnet.md` for deploy evidence and fee notes.
 
 ## Router design
 
@@ -60,17 +73,9 @@ Never set `TON_NETWORK=mainnet`. Never commit `.secrets/`.
 | Sandbox router | `npm test` |
 | Backend + scenarios A–G (mock chain) | `cd ../backend && npm test` |
 
-## Live V3 deploy (2026-10-26)
+## Prior deploys (superseded)
 
-| Item | Value |
-| --- | --- |
-| Contract | `0QB0YFU64VFWC5H7cgvVUSxmuS8FOB5JGPEYpzZBhRUUZEj4` |
-| Code hash | `e319b075bcc380405aee1a06854561e34f2510d79624e47f935d142bb7c27ec7` |
-| Deploy tx | `bEz3Dv0V85q/SKbkcF46B42N1jn2IYF5ehOf6H4omtc=` |
-| Explorer | https://testnet.tonscan.org/address/0QB0YFU64VFWC5H7cgvVUSxmuS8FOB5JGPEYpzZBhRUUZEj4 |
-
-## Prior V2 deploy (superseded by V3 auth shape)
-
-V2 contracts that omit the `commission` field are incompatible with V3 payloads.
-
-Legacy V2 address (do not use for V3 payments): `0QDb2mg_3L8FMmA-wiX5c8Eec9PDz8OZVufWZMmdI7xUgJ3w`
+| Version | Address | Notes |
+| --- | --- | --- |
+| V3 (earlier) | `0QB0YFU64VFWC5H7cgvVUSxmuS8FOB5JGPEYpzZBhRUUZEj4` | Preserved evidence; do not point new payments here |
+| V2 | `0QDb2mg_3L8FMmA-wiX5c8Eec9PDz8OZVufWZMmdI7xUgJ3w` | Omits `commission` field — incompatible with V3 payloads |
