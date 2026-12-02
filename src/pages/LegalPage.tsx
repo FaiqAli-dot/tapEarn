@@ -4,16 +4,16 @@ const copy = {
   terms: {
     title: 'Terms',
     body: [
-      'YORZA Points (YP) are an in-app score. They are not cash, not a token, and they are not redeemable for TON.',
-      'A subscription is 100 Telegram Stars for 30 days. It sets tap power to twice the stored upgrade and raises the energy cap to 2,000. Those perks end when the subscription expires.',
+      'YORZA Points (YP) are a closed-loop, off-chain in-app score. They are not cash, not a token, and they are not redeemable for TON.',
+      'A subscription is 100 Telegram Stars for 30 days. It sets tap power to twice the stored upgrade, raises the energy cap to 2,000, and shows a Member badge. Those perks end when the subscription expires.',
       'Stars are confirmed only by Telegram. Closing the payment sheet does not activate a subscription.',
-      'If the subscriber’s inviter has a verified TON wallet at the time of the first Stars payment, that inviter is owed 50 Stars, paid later in TON after YORZA withdraws Stars. Renewals stay with YORZA. If the inviter has no verified wallet, no TON payout is created.',
+      'If the subscriber’s inviter has a verified TON wallet at the time of the first Stars payment, that inviter is owed 50 Stars from that first month only, paid later in TON after YORZA withdraws Stars through Fragment (about 21 days for clearance). Renewals stay with YORZA. If the inviter has no verified wallet, no TON payout is created.',
     ],
   },
   privacy: {
     title: 'Privacy',
     body: [
-      'YORZA stores your Telegram id, username, game progress, referral link, and the TON address you verify for payouts.',
+      'YORZA stores your Telegram id, username, game progress, referral link, and the TON address you verify for payouts. YP stays closed-loop and off-chain.',
       'Wallet proof is a ton_proof signature. YORZA does not receive or store your seed phrase.',
       'Stars payments are processed by Telegram. YORZA stores the charge id so a payment can be applied once.',
     ],

@@ -9,17 +9,17 @@ const features = [
   {
     icon: Zap,
     title: 'Earn YP daily',
-    body: 'Tap, complete quests, and collect YORZA Points inside the Telegram Mini App.'
+    body: 'Tap, complete quests, and collect closed-loop, off-chain YORZA Points inside the Telegram Mini App.'
   },
   {
     icon: Users,
     title: 'Invite & grow',
-    body: 'Share your link. When a friend pays 100 Stars for their first month, you are owed 50 Stars, paid later in TON.'
+    body: 'Share your link. When a friend pays 100 Stars for their first month and you have a verified wallet, you are owed 50 Stars, paid in TON after Fragment clearance (~21 days).'
   },
   {
     icon: Wallet,
     title: 'TON wallet ready',
-    body: 'Connect via TON Connect, verify ownership, and unlock subscription flows on testnet.'
+    body: 'Connect via TON Connect and verify with ton_proof so referral TON can be sent to you.'
   }
 ]
 
@@ -62,7 +62,7 @@ const MarketingHomePage: React.FC = () => {
             The Telegram Mini App where taps, invites, and TON turn into YP.
           </h1>
           <p className="mt-5 text-base sm:text-lg text-white/60 max-w-lg leading-relaxed">
-            Open inside Telegram. Earn YP, invite friends, and subscribe for 100 Stars every 30 days.
+            Open inside Telegram. Earn closed-loop off-chain YP, invite friends, and subscribe for 100 Stars every 30 days. First-month referral shares settle in TON after Fragment clearance (~21 days).
           </p>
           <div className="mt-8 w-40 h-72 rounded-[28px] border border-white/15 bg-black/40 mx-auto sm:mx-0 flex items-center justify-center" aria-hidden>
             <div className="w-20 h-20 rounded-full bg-[#e8c547] shadow-[0_0_30px_rgba(232,197,71,0.45)]" />

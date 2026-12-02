@@ -146,7 +146,7 @@ const ConnectWalletScreen: React.FC<ConnectWalletScreenProps> = ({
     },
     {
       title: 'Secure & Non-custodial',
-      description: 'Server never holds keys; splits enforced after on-chain fees',
+      description: 'Server never holds keys; YP stays off-chain; Stars checkout is separate',
       icon: Shield,
       color: 'from-green-500 to-emerald-500',
     },

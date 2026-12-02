@@ -156,6 +156,7 @@ export interface LeaderboardEntry {
   rank: number
   user: LeaderboardUser
   score: number
+  isSubscriber?: boolean
 }
 
 export interface LeaderboardMyRank {
@@ -185,6 +186,8 @@ export interface Campaign {
   startDate: string
   endDate: string | null
   status: string
+  /** Server-side completion for the current user (rehydrates after reload). */
+  completed?: boolean
 }
 
 export interface User {

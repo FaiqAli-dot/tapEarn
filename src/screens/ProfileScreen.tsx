@@ -10,7 +10,6 @@ import {
   Users,
   Coins,
   Zap,
-  Clock,
   TrendingUp,
   Copy,
   Check,

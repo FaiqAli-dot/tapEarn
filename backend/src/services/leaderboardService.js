@@ -1,5 +1,6 @@
 import User from '../models/User.js';
 import { countPaidReferrals } from './referralService.js';
+import { isSubscriptionActive } from './subscriptionPerk.js';
 
 function formatUserEntry(user, score, rank) {
   return {
@@ -10,18 +11,22 @@ function formatUserEntry(user, score, rank) {
       firstName: user.firstName || null,
       lastName: user.lastName || null
     },
-    score
+    score,
+    isSubscriber: isSubscriptionActive(user)
   };
 }
 
 export async function getLeaderboardByType(type = 'points', limit = 10) {
   const safeLimit = Math.min(Math.max(parseInt(limit, 10) || 10, 1), 100);
 
+  const selectFields =
+    'telegramId username firstName lastName totalTaps points referrals tonSubscriptionActive tonSubscriptionExpiresAt';
+
   if (type === 'clicks') {
     const users = await User.find({})
       .sort({ totalTaps: -1 })
       .limit(safeLimit)
-      .select('telegramId username firstName lastName totalTaps')
+      .select(selectFields)
       .lean();
 
     return users.map((u, i) => formatUserEntry(u, u.totalTaps, i + 1));
@@ -29,7 +34,7 @@ export async function getLeaderboardByType(type = 'points', limit = 10) {
 
   if (type === 'referrals') {
     const users = await User.find({ 'referrals.0': { $exists: true } })
-      .select('telegramId username firstName lastName referrals')
+      .select(selectFields)
       .lean();
 
     const scored = users.map((u) => ({
@@ -45,7 +50,7 @@ export async function getLeaderboardByType(type = 'points', limit = 10) {
 
   if (type === 'paid_referrals') {
     const users = await User.find({ 'referrals.0': { $exists: true } })
-      .select('telegramId username firstName lastName referrals')
+      .select(selectFields)
       .lean();
 
     const scored = await Promise.all(
@@ -65,7 +70,7 @@ export async function getLeaderboardByType(type = 'points', limit = 10) {
   const users = await User.find({})
     .sort({ points: -1 })
     .limit(safeLimit)
-    .select('telegramId username firstName lastName points')
+    .select(selectFields)
     .lean();
 
   return users.map((u, i) => formatUserEntry(u, u.points, i + 1));
