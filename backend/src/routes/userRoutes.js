@@ -17,12 +17,14 @@ import {
   claimQuestBonus,
   getPointHistoryForUser
 } from '../controllers/userController.js';
-import { requireAuth } from '../middleware/auth.js';
+import { requireAuth, requirePlayerAuth } from '../middleware/auth.js';
+import { requireAdmin } from '../middleware/adminAuth.js';
 import { tapRateLimiter } from '../middleware/rateLimiter.js';
 
 const router = express.Router();
 
 router.use(requireAuth);
+router.use(requirePlayerAuth);
 
 router.get('/me', async (req, res) => {
   try {
@@ -172,7 +174,7 @@ router.get('/upgrades', async (req, res) => {
   }
 });
 
-router.post('/reset-daily-tasks', async (req, res) => {
+router.post('/reset-daily-tasks', requireAdmin, async (req, res) => {
   try {
     const result = await resetDailyTasks(req.telegramId);
     res.json({ success: true, ...result });
