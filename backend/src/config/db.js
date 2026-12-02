@@ -11,6 +11,11 @@ const connectDB = async () => {
     let uri = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/tapearn';
 
     if (process.env.USE_MEMORY_MONGO === 'true') {
+      if (process.env.NODE_ENV === 'production') {
+        throw new Error(
+          'USE_MEMORY_MONGO cannot be used when NODE_ENV=production'
+        );
+      }
       const { MongoMemoryServer } = await import('mongodb-memory-server');
       memoryServer = await MongoMemoryServer.create();
       uri = memoryServer.getUri('tapearn');

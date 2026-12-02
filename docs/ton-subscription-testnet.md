@@ -1,5 +1,7 @@
 # YORZA TON Subscription — Testnet Setup, Scenarios, Results
 
+> **Product note (2026-12-02):** Production Mini App sales use **Telegram Stars**. This file documents the **testnet** ReferralPayment V3.1.2 harness only. Mainnet is not deployed.
+
 **Network:** TON **testnet only**  
 **Updated:** 2026-10-26 (V3.1.2 fee-aware deploy + A–G + sweep)  
 **Branch:** `cursor/ton-subscription-e2e-8f7c`  

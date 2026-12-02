@@ -8,11 +8,10 @@ import { signSessionToken } from '../src/middleware/auth.js';
 import User from '../src/models/User.js';
 import Payment from '../src/models/Payment.js';
 import AdminPanelUser from '../src/models/AdminPanelUser.js';
-import {
-  bootstrapAdminPanelUser,
-  DEFAULT_BOOTSTRAP_USERNAME,
-  DEFAULT_BOOTSTRAP_PASSWORD
-} from '../src/services/adminPanelService.js';
+import { bootstrapAdminPanelUser } from '../src/services/adminPanelService.js';
+
+const TEST_BOOTSTRAP_USERNAME = 'referral-admin';
+const TEST_BOOTSTRAP_PASSWORD = 'test-referral-admin-pass-1';
 
 let memoryServer;
 let app;
@@ -26,8 +25,8 @@ async function panelLogin() {
   const res = await request(app)
     .post('/api/admin-panel/login')
     .send({
-      username: DEFAULT_BOOTSTRAP_USERNAME,
-      password: DEFAULT_BOOTSTRAP_PASSWORD
+      username: TEST_BOOTSTRAP_USERNAME,
+      password: TEST_BOOTSTRAP_PASSWORD
     });
   assert.equal(res.status, 200);
   return res.body.token;
@@ -39,8 +38,8 @@ before(async () => {
   process.env.ALLOW_DEV_AUTH = 'true';
   process.env.ADMIN_TELEGRAM_IDS = '999';
   process.env.RATE_LIMIT_MAX_REQUESTS = '100000';
-  delete process.env.ADMIN_PANEL_BOOTSTRAP_USERNAME;
-  delete process.env.ADMIN_PANEL_BOOTSTRAP_PASSWORD;
+  process.env.ADMIN_PANEL_BOOTSTRAP_USERNAME = TEST_BOOTSTRAP_USERNAME;
+  process.env.ADMIN_PANEL_BOOTSTRAP_PASSWORD = TEST_BOOTSTRAP_PASSWORD;
 
   memoryServer = await MongoMemoryServer.create();
   await mongoose.connect(memoryServer.getUri('tapearn-admin-referral-payouts'));
@@ -58,6 +57,8 @@ beforeEach(async () => {
     Payment.deleteMany({}),
     AdminPanelUser.deleteMany({})
   ]);
+  process.env.ADMIN_PANEL_BOOTSTRAP_USERNAME = TEST_BOOTSTRAP_USERNAME;
+  process.env.ADMIN_PANEL_BOOTSTRAP_PASSWORD = TEST_BOOTSTRAP_PASSWORD;
   await bootstrapAdminPanelUser();
 });
 

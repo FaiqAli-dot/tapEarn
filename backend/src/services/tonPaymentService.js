@@ -557,8 +557,13 @@ export async function confirmTonPayment(paymentId, telegramId, options = {}) {
     }
   }
 
-  // Mock chain path: when TON_CHAIN_MOCK and mock hashes, trust verifyOutbound helpers
-  if (process.env.TON_CHAIN_MOCK === 'true' && String(payment.inboundTxHash).startsWith('mock-')) {
+  // Mock chain path: when TON_CHAIN_MOCK and mock hashes, trust verifyOutbound helpers.
+  // Production boot + tonChainService refuse TON_CHAIN_MOCK; keep this gated anyway.
+  if (
+    process.env.NODE_ENV !== 'production' &&
+    process.env.TON_CHAIN_MOCK === 'true' &&
+    String(payment.inboundTxHash).startsWith('mock-')
+  ) {
     if (needsCommission && payment.referrerPayoutTxHash) {
       const refOut = await verifyOutboundTonPayout({
         txHash: payment.referrerPayoutTxHash,

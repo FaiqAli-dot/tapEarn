@@ -99,7 +99,7 @@ Open the Mini App with a fake user (dev auth):
 
 `http://localhost:5173/?userId=123456789`
 
-**Never** enable `ALLOW_DEV_AUTH` in production. Never commit `.env`, bot tokens, JWT secrets, or TON signer keys.
+**Never** enable `ALLOW_DEV_AUTH`, `USE_MEMORY_MONGO`, or `TON_CHAIN_MOCK` in production — the API refuses to boot if they are set when `NODE_ENV=production`. `JWT_SECRET` is required in production. Never commit `.env`, bot tokens, JWT secrets, or TON signer keys.
 
 More detail: [`documents/LOCAL_DEV.md`](documents/LOCAL_DEV.md).
 

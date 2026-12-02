@@ -1,5 +1,7 @@
 # YORZA TON Subscription — Pre-Implementation Audit
 
+> **Product note (2026-12-02):** Live Mini App checkout is **Telegram Stars (100★ / 30 days)**. This document is a historical testnet TON-router audit. Keep for contract tooling; do not treat TON as production checkout. Mainnet is not deployed.
+
 **Repo:** `FaiqAli-dot/tapEarn`  
 **Audit date:** 2026-10-26  
 **Branch base:** `main` @ merge of admin panel / V2 land  

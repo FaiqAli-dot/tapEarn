@@ -1,5 +1,7 @@
 # Fee audit — Scenario A live trace (before code changes)
 
+> **Product note (2026-12-02):** Live checkout is Telegram Stars. This fee audit is for the **testnet** router only (superseded active address is V3.1.2 in `contracts/README.md`). Mainnet is not deployed.
+
 **Contract (deployed V3):** `0QB0YFU64VFWC5H7cgvVUSxmuS8FOB5JGPEYpzZBhRUUZEj4`  
 **Scenario A tx:** `5nrnXskpEEeOau29stEmZP83LfhMaXU55gZlpA+TYYs=`  
 **Explorer:** https://testnet.tonscan.org/tx/5nrnXskpEEeOau29stEmZP83LfhMaXU55gZlpA+TYYs=  

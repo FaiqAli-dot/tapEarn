@@ -12,13 +12,14 @@ node_modules/
 /out
 *.tsbuildinfo
 
-# Environment variables
+# Environment variables (keep env.example / backend/env.example tracked — no leading dot)
 .env
+.env.*
+!.env.example
 .env.local
 .env.development.local
 .env.test.local
 .env.production.local
-.env.example
 
 # Debug logs
 npm-debug.log*
@@ -166,6 +167,8 @@ jspm_packages/
 
 # dotenv environment variables file
 .env
+.env.*
+!.env.example
 .env.test
 
 # parcel-bundler cache (https://parceljs.org/)
