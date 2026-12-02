@@ -29,6 +29,7 @@ import {
   verifyOutboundTonPayout
 } from '../services/tonChainService.js';
 import { requireVerifiedWallet } from '../services/tonProofService.js';
+import { listStarsReferralPayoutsForReferrer } from '../services/adminReferralPayoutService.js';
 
 const AUTHORIZATION_TTL_MS = 15 * 60 * 1000;
 const COMMISSION_LOCK_TTL_MS = AUTHORIZATION_TTL_MS + 5 * 60 * 1000;
@@ -680,6 +681,8 @@ export async function getTonPaymentHistory(telegramId) {
     .sort({ createdAt: -1 })
     .limit(50);
 
+  const starsReferralPayouts = await listStarsReferralPayoutsForReferrer(telegramId);
+
   const user = await User.findOne({ telegramId: String(telegramId) });
 
   return {
@@ -707,7 +710,8 @@ export async function getTonPaymentHistory(telegramId) {
       confirmedAt: p.confirmedAt,
       explorerUrl: p.txHash ? getTestnetExplorerTxUrl(p.txHash) : null,
       paymentStatus: p.paymentId?.status || null
-    }))
+    })),
+    starsReferralPayouts
   };
 }
 

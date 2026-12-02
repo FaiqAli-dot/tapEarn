@@ -73,6 +73,9 @@ const paymentSchema = new mongoose.Schema({
     enum: ['NONE', 'PENDING', 'SETTLED'],
     default: 'NONE'
   },
+  /** Manual TON testnet transfer hash after admin settles Stars referral share. */
+  settlementTxHash: { type: String, default: null },
+  settledAt: { type: Date, default: null },
 
   createdAt: { type: Date, default: Date.now },
   updatedAt: { type: Date, default: Date.now }
