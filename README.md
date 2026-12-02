@@ -1,300 +1,117 @@
-# TapEarn - TON Blockchain Tap-to-Earn Game
+# YORZA (tapEarn)
 
-A Telegram Mini App that combines the addictive gameplay of tap-to-earn mechanics with the power of TON blockchain technology. Users can tap to earn points, complete daily tasks, upgrade their earning potential, and earn real rewards through TON Jettons.
+Telegram Mini App for a closed-loop **YORZA Points (YP)** economy. Live product is served by **[@YORZAEARNBOT](https://t.me/YORZAEARNBOT)**.
 
-## 🎮 Features
+| Layer | Stack / host |
+| --- | --- |
+| Mini App | React 18 + TypeScript + Vite + Tailwind → GitHub Pages at [https://faiqali-dot.github.io/tapEarn/](https://faiqali-dot.github.io/tapEarn/) |
+| Backend | Express + MongoDB on Render (`yorza.onrender.com`) |
+| Bot | `@YORZAEARNBOT` — `/start`, referral deep links (`ref_CODE`), Mini App button |
+| Checkout | **Telegram Stars (XTR)** — 100 Stars for 30 days |
+| TON | Wallet connect + `ton_proof` for verified payout wallets; referral rewards settle in TON. Testnet `ReferralPayment.fc` exists; **mainnet not deployed**. |
 
-### Core Gameplay
-- **Tap to Earn**: Simple tap mechanics with energy system
-- **Energy Management**: Regenerating energy system with upgrades
-- **Points System**: Earn points through tapping, tasks, and referrals
-- **Offline Earnings**: Continue earning while away from the app
+## What the product does
 
-### Daily Tasks & Upgrades
-- **Daily Tasks**: Complete tasks for bonus points (login, watch videos, streaks)
-- **Upgrade System**: Improve tap power, offline earning, and energy regeneration
-- **Progressive Costs**: Increasing costs for higher-level upgrades
+### Off-chain YP economy
 
-### Referral System
-- **Referral Links**: Generate unique referral codes
-- **Bonus Rewards**: Earn 10% of referred users' earnings
-- **Milestone Rewards**: Unlock bonuses at referral milestones
-- **Multi-platform Sharing**: Share via Telegram, WhatsApp, and other apps
+Server-authoritative balances and energy. Players earn YP through:
 
-### TON Blockchain Integration
-- **Wallet Connection**: Connect TON wallets using TON Connect
-- **Smart Contracts**: On-chain upgrades and point claiming
-- **Jetton Rewards**: Convert points to TON Jettons
-- **Secure Transactions**: All blockchain operations are secure and transparent
+- **Taps** — energy-gated taps; upgrades for tap power and energy regen
+- **Quests** — daily primary quests and bonuses
+- **Streaks** — login streak milestones
+- **Campaigns** — sponsored / video campaigns
+- **Referrals & milestones** — invite tracking and lifetime point milestones
 
-## 🏗️ Architecture
+YP is not an on-chain token. Ledger entries go through the backend `PointTransaction` model.
 
-### Frontend (Telegram Mini App)
-- **React 18** with TypeScript
-- **Tailwind CSS** for styling
-- **Framer Motion** for animations
-- **TON Connect** for wallet integration
-- **Responsive Design** optimized for mobile
+### Stars subscription (100 XTR / 30 days)
 
-### Backend (Node.js Server)
-- **Express.js** REST API
-- **Telegram Bot API** integration
-- **TON SDK** for blockchain operations
-- **Rate Limiting** and security middleware
-- **Real-time Updates** via WebSocket
+Paid from the You tab / top bar via Telegram Stars invoices. Active status is derived from the server (`tonSubscriptionActive` + `tonSubscriptionExpiresAt`), not from client-only state.
 
-### Smart Contracts (TON Blockchain)
-- **FunC Language** contracts
-- **Points Management** and upgrades
-- **Referral System** tracking
-- **Jetton Integration** for rewards
-- **Gas Optimization** for cost efficiency
+While subscribed:
 
-## 🚀 Quick Start
+- **2× tap power** (effective; stored free-user tap power unchanged)
+- **2,000 max energy**
+- **Member badge** in the Mini App UI
+
+### Referrals and TON payouts
+
+- Direct (one-level) referrer is locked at signup.
+- On a friend’s **first** confirmed Stars month, the referrer is owed **50 Stars** worth of value when they have a **verified** TON wallet; that share is recorded as pending and settled later in **TON**.
+- The Connect Wallet screen is for **payout wallet** connect / `ton_proof` verify / address copy — not for buying the subscription.
+
+## Architecture
+
+```
+Telegram (@YORZAEARNBOT)
+        │
+        ▼
+GitHub Pages Mini App  ──JWT──►  Express API (Render)
+   React + Vite                     │
+   TON Connect UI                   ├── MongoDB
+                                    ├── Stars invoices (Bot API)
+                                    └── ton_proof + optional testnet router
+```
+
+Frontend build for Pages uses `npm run build:pages` and points at `https://yorza.onrender.com/api` (see `.github/workflows/deploy-github-pages.yml`).
+
+## Local development
 
 ### Prerequisites
-- Node.js 18+ and npm
-- TON wallet (Tonkeeper, MyTonWallet, etc.)
-- Telegram Bot Token
-- TON RPC endpoint
 
-### Frontend Setup
+- Node.js 20+ (CI uses 20) and npm
 
-1. **Clone the repository**
-```bash
-git clone https://github.com/yourusername/tap-earn-ton-app.git
-cd tap-earn-ton-app
-```
+### Frontend
 
-2. **Install dependencies**
 ```bash
 npm install
+cp env.example .env   # optional; defaults work for local API
+npm run dev           # Vite on http://localhost:5173
 ```
 
-3. **Configure environment**
-```bash
-cp .env.example .env
-# Edit .env with your configuration
-```
+Useful root scripts: `npm run typecheck`, `npm run build`, `npm run build:pages`.
 
-4. **Start development server**
-```bash
-npm run dev
-```
+### Backend
 
-5. **Build for production**
-```bash
-npm run build
-```
-
-### Backend Setup
-
-1. **Navigate to backend directory**
 ```bash
 cd backend
 npm install
+cp env.example .env
 ```
 
-2. **Configure environment variables**
-```bash
-cp .env.example .env
-# Edit .env with your Telegram bot token and TON configuration
-```
+For local/browser testing without Telegram or a real MongoDB, set in `backend/.env`:
 
-3. **Start the server**
-```bash
-npm run dev  # Development mode
-npm start    # Production mode
-```
-
-### Smart Contract Deployment
-
-1. **Compile the contract**
-```bash
-cd contracts
-func build TapEarn.fc
-```
-
-2. **Deploy to TON testnet/mainnet**
-```bash
-# Use TON CLI or your preferred deployment method
-ton-cli deploy TapEarn.tact
-```
-
-## ⚙️ Configuration
-
-### Environment Variables
-
-#### Frontend (.env)
 ```env
-VITE_TELEGRAM_BOT_USERNAME=@your_bot_username
-VITE_TON_CONNECT_MANIFEST_URL=https://your-domain.com/tonconnect-manifest.json
-VITE_API_BASE_URL=http://localhost:3001
+NODE_ENV=development
+ALLOW_DEV_AUTH=true
+USE_MEMORY_MONGO=true
+JWT_SECRET=change-me-local-only
 ```
 
-#### Backend (.env)
-```env
-PORT=3001
-TELEGRAM_BOT_TOKEN=your_bot_token_here
-TON_RPC_URL=https://toncenter.com/api/v2/jsonRPC
-TON_CONTRACT_ADDRESS=EQ...
-TON_WALLET_MNEMONIC=your_wallet_mnemonic_here
-```
+Then:
 
-### Telegram Bot Setup
-
-1. **Create a bot with @BotFather**
-2. **Get your bot token**
-3. **Set up webhook or polling**
-4. **Configure Mini App settings**
-
-### TON Wallet Integration
-
-1. **Deploy smart contracts**
-2. **Configure TON Connect manifest**
-3. **Set up Jetton master contract**
-4. **Test wallet connections**
-
-## 🎯 Game Mechanics
-
-### Energy System
-- **Base Energy**: 1000 points
-- **Regeneration**: 3 energy per second
-- **Upgrades**: Increase regeneration rate up to 10/s
-- **Tap Cost**: 1 energy per tap
-
-### Points System
-- **Base Rate**: 1 point per tap
-- **Upgrades**: Increase to 2-5 points per tap
-- **Daily Tasks**: 50-500 bonus points
-- **Referrals**: 10% of referred users' earnings
-
-### Upgrade Costs
-- **Tap Power**: Current level × 100 points
-- **Offline Earning**: Current level × 200 points  
-- **Energy Regen**: Current level × 150 points
-
-### Referral Rewards
-- **Level 1**: 1 friend = 100 bonus points
-- **Level 2**: 5 friends = 500 bonus points
-- **Level 3**: 10 friends = 1000 bonus points
-- **Level 4**: 25 friends = 2500 bonus points
-
-## 🔒 Security Features
-
-- **Rate Limiting**: Prevent abuse and spam
-- **Input Validation**: Sanitize all user inputs
-- **Secure Storage**: Encrypted user data
-- **Blockchain Security**: Smart contract safety checks
-- **Telegram Auth**: Verified user authentication
-
-## 📱 Telegram Mini App Features
-
-- **Responsive Design**: Optimized for all screen sizes
-- **Native Integration**: Seamless Telegram experience
-- **Theme Support**: Automatic light/dark mode
-- **Haptic Feedback**: Tactile response for actions
-- **Push Notifications**: Daily reminders and updates
-
-## 🚀 Deployment
-
-### Frontend Deployment
 ```bash
-npm run build
-# Deploy dist/ folder to your hosting service
+npm run dev           # or: npm run dev:local
+npm test              # NODE_ENV=test; tests use in-memory Mongo as configured
 ```
 
-### Backend Deployment
-```bash
-npm run build
-npm start
-# Use PM2 or similar for production
-```
+Open the Mini App with a fake user (dev auth):
 
-### Smart Contract Deployment
-```bash
-# Testnet
-ton-cli deploy --network testnet TapEarn.tact
+`http://localhost:5173/?userId=123456789`
 
-# Mainnet  
-ton-cli deploy --network mainnet TapEarn.tact
-```
+**Never** enable `ALLOW_DEV_AUTH` in production. Never commit `.env`, bot tokens, JWT secrets, or TON signer keys.
 
-## 🧪 Testing
+More detail: [`documents/LOCAL_DEV.md`](documents/LOCAL_DEV.md).
 
-### Frontend Tests
-```bash
-npm run test
-npm run test:coverage
-```
+## Contracts (testnet only)
 
-### Backend Tests
-```bash
-cd backend
-npm test
-```
+See [`contracts/README.md`](contracts/README.md). Active testnet reference is **ReferralPayment.fc V3.1.2** (`0QArUl48x88i_NjfNbHTpPY2RZy5fEJZcbBltu6PPWQllvkH`). Production Mini App checkout uses **Telegram Stars**, not that contract. **Mainnet is not deployed.**
 
-### Smart Contract Tests
-```bash
-cd contracts
-func test TapEarn.fc
-```
+## CI
 
-## 📊 Analytics & Monitoring
+- **Pages deploy** — `.github/workflows/deploy-github-pages.yml` (push to `main`)
+- **Backend tests** — `.github/workflows/backend-tests.yml` (push / PR to `main`)
 
-- **User Metrics**: Active users, retention, engagement
-- **Game Analytics**: Points earned, upgrades purchased
-- **Blockchain Metrics**: Transaction volume, gas usage
-- **Performance Monitoring**: Response times, error rates
+## License
 
-## 🤝 Contributing
-
-1. Fork the repository
-2. Create a feature branch
-3. Make your changes
-4. Add tests if applicable
-5. Submit a pull request
-
-## 📄 License
-
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
-
-## 🆘 Support
-
-- **Documentation**: [Wiki](https://github.com/yourusername/tap-earn-ton-app/wiki)
-- **Issues**: [GitHub Issues](https://github.com/yourusername/tap-earn-ton-app/issues)
-- **Discord**: [Join our community](https://discord.gg/your-invite)
-- **Telegram**: [@support_username](https://t.me/support_username)
-
-## 🙏 Acknowledgments
-
-- **TON Foundation** for blockchain infrastructure
-- **Telegram** for Mini App platform
-- **Open Source Community** for amazing libraries and tools
-
-## 🔮 Roadmap
-
-### Phase 1 (Current)
-- ✅ Basic tap-to-earn mechanics
-- ✅ Energy system and upgrades
-- ✅ Daily tasks and referral system
-- ✅ TON wallet integration
-
-### Phase 2 (Next)
-- 🔄 Advanced upgrade trees
-- 🔄 Seasonal events and challenges
-- 🔄 Social features and leaderboards
-- 🔄 NFT integration
-
-### Phase 3 (Future)
-- 📋 Cross-chain bridges
-- 📋 DeFi integration
-- 📋 Mobile app development
-- 📋 Governance token system
-
----
-
-**Made with ❤️ by the TapEarn Team**
-
-*Transform your taps into TON rewards! 🚀*
-# tapEarn
+MIT
