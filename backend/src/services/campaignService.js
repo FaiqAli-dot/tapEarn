@@ -26,6 +26,29 @@ export async function listActiveCampaigns() {
   return campaigns.filter((c) => c.isCurrentlyActive());
 }
 
+/** Active campaigns with per-user completion flags for Mini App rehydrate. */
+export async function listActiveCampaignsForUser(userId) {
+  const campaigns = await listActiveCampaigns();
+  if (!userId || campaigns.length === 0) {
+    return campaigns.map((c) => {
+      const obj = c.toObject ? c.toObject() : { ...c };
+      return { ...obj, completed: false };
+    });
+  }
+
+  const ids = campaigns.map((c) => c._id);
+  const completions = await CampaignCompletion.find({
+    userId: String(userId),
+    campaignId: { $in: ids }
+  }).select('campaignId');
+  const done = new Set(completions.map((row) => String(row.campaignId)));
+
+  return campaigns.map((c) => {
+    const obj = c.toObject ? c.toObject() : { ...c };
+    return { ...obj, completed: done.has(String(c._id)) };
+  });
+}
+
 export async function getCampaignById(campaignId) {
   return Campaign.findById(campaignId);
 }

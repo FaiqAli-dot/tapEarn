@@ -199,9 +199,19 @@ const InviteFriendsScreen: React.FC<InviteFriendsScreenProps> = ({ gameState, re
         <div className="space-y-2 text-sm text-gray-600">
           <p>1. Share your Telegram deep link with friends.</p>
           <p>2. When they open @YORZAEARNBOT with your link, they are linked as your referral.</p>
-          <p>3. When they subscribe for 100 Stars, you are owed 50 Stars from that first month, paid in TON after settlement.</p>
+          <p>
+            3. When they subscribe for 100 Stars on their first month, you are owed 50 Stars paid in
+            TON after Fragment clearance (~21 days) — only if your wallet is verified at the time of
+            their payment.
+          </p>
           <p>4. Referrer assignment is permanent and cannot be changed.</p>
         </div>
+        {!gameState.walletVerified && (
+          <p className="mt-3 text-sm text-[#e8c547]/90 border border-[#e8c547]/30 rounded-lg px-3 py-2">
+            Your wallet is not verified. Connect and verify on the payout wallet screen or friends’
+            first-month Stars payments will not create a TON payout for you.
+          </p>
+        )}
       </div>
 
       {(starsPayouts.length > 0 || tonPayouts.length > 0 || subscriptions.length > 0) && (
@@ -222,7 +232,15 @@ const InviteFriendsScreen: React.FC<InviteFriendsScreenProps> = ({ gameState, re
                           ? '50 Stars settled'
                           : '50 Stars owed (pending settlement)')}
                     </span>
-                    <span className="text-xs font-medium shrink-0">{p.status}</span>
+                    <span
+                      className={`text-[10px] uppercase tracking-wide font-semibold shrink-0 px-2 py-0.5 rounded ${
+                        p.status === 'SETTLED'
+                          ? 'bg-[#e8c547]/20 text-[#e8c547]'
+                          : 'bg-white/10 text-white/70'
+                      }`}
+                    >
+                      {p.status === 'SETTLED' ? 'SETTLED' : 'PENDING'}
+                    </span>
                   </div>
                   {p.status === 'SETTLED' && (p.settlementTxHash || p.explorerUrl) && (
                     <button
