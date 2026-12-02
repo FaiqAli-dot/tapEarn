@@ -1,19 +1,17 @@
 import React, { useState, useEffect, useCallback } from 'react'
 import { motion } from 'framer-motion'
-import { useTonConnectUI, useTonAddress, useTonWallet, CHAIN } from '@tonconnect/ui-react'
+import { useTonConnectUI, useTonAddress, useTonWallet } from '@tonconnect/ui-react'
 import { useTelegram } from '../hooks/useTelegram'
 import { GameState } from '../types/game'
 import { apiService } from '../services/api'
-import { tonExplorerAddressUrl, tonExplorerTxUrl } from '../config/ton'
+import { tonExplorerAddressUrl } from '../config/ton'
 import {
   Wallet,
   Copy,
   Check,
   ExternalLink,
   Shield,
-  TrendingUp,
   AlertCircle,
-  Loader2,
   BadgeCheck,
 } from 'lucide-react'
 
@@ -21,38 +19,6 @@ interface ConnectWalletScreenProps {
   gameState: GameState
   onSetWalletConnection: (connected: boolean, address?: string) => void
 }
-
-type PaymentRecord = {
-  id: string
-  status: string
-  isFirstPayment?: boolean
-  commissionEligible?: boolean
-  grossAmountNanoton?: string
-  executionReserveNanoton?: string
-  outgoingFeesNanoton?: string
-  netAmountNanoton?: string
-  referrerShareNanoton?: string
-  treasuryShareNanoton?: string
-  commissionNanoton?: string
-  contractAddress?: string | null
-  contractPayloadBoc?: string | null
-  inboundTxHash?: string | null
-  referrerPayoutTxHash?: string | null
-  treasuryPayoutTxHash?: string | null
-  subscriptionExpiresAt?: string | null
-  failureReason?: string | null
-  settlementNotes?: string | null
-  authorizationPayload?: Record<string, unknown>
-  economicRule?: string
-  estimatedFeesNote?: string
-  explorerUrls?: {
-    inbound?: string | null
-    referrerPayout?: string | null
-    treasuryPayout?: string | null
-  }
-}
-
-const TERMINAL_STATUSES = new Set(['CONFIRMED', 'FAILED', 'EXPIRED'])
 
 const ConnectWalletScreen: React.FC<ConnectWalletScreenProps> = ({
   gameState,
@@ -66,13 +32,8 @@ const ConnectWalletScreen: React.FC<ConnectWalletScreenProps> = ({
   const [copied, setCopied] = useState(false)
   const [walletVerified, setWalletVerified] = useState(Boolean(gameState.walletVerified))
   const [isVerifying, setIsVerifying] = useState(false)
-  const [quote, setQuote] = useState<any>(null)
-  const [activePayment, setActivePayment] = useState<PaymentRecord | null>(null)
-  const [paymentBusy, setPaymentBusy] = useState(false)
-  const [pollNote, setPollNote] = useState<string | null>(null)
 
   const connected = !!address && !!wallet
-  const subscriptionActive = Boolean(gameState.tonSubscription?.active)
 
   useEffect(() => {
     if (connected && address) {
@@ -158,7 +119,6 @@ const ConnectWalletScreen: React.FC<ConnectWalletScreenProps> = ({
     try {
       await tonConnectUI.disconnect()
       setWalletVerified(false)
-      setActivePayment(null)
       hapticFeedback('light')
     } catch {
       showAlert('Failed to disconnect wallet.')
@@ -175,113 +135,6 @@ const ConnectWalletScreen: React.FC<ConnectWalletScreenProps> = ({
     } catch {
       /* ignore */
     }
-  }
-
-  const pollUntilSettled = useCallback(
-    async (paymentId: string) => {
-      setPollNote('Waiting for backend on-chain verification…')
-      for (let i = 0; i < 24; i++) {
-        await new Promise((r) => setTimeout(r, 2500))
-        try {
-          const result = await apiService.confirmPayment(paymentId)
-          const payment = (result.payment || result) as PaymentRecord
-          setActivePayment(payment)
-          if (TERMINAL_STATUSES.has(payment.status)) {
-            setPollNote(
-              payment.status === 'CONFIRMED'
-                ? 'Subscription activated after verified settlement.'
-                : payment.failureReason || payment.status
-            )
-            return payment
-          }
-          if (payment.status === 'PARTIALLY_SETTLED') {
-            setPollNote(
-              'Partially settled — not active until treasury (and commission) payouts verify.'
-            )
-          } else {
-            setPollNote(`Status: ${payment.status} (poll ${i + 1}/24)`)
-          }
-        } catch (err: any) {
-          setPollNote(err?.message || 'Confirm poll error')
-        }
-      }
-      setPollNote('Still pending — reopen later; activation only after backend confirms.')
-      return null
-    },
-    []
-  )
-
-  const handleSubscribe = async () => {
-    if (!walletVerified) {
-      showAlert('Verify your wallet before subscribing.')
-      return
-    }
-
-    try {
-      setPaymentBusy(true)
-      setPollNote(null)
-      const intent = await apiService.createPaymentIntent()
-      const payment = intent.payment as PaymentRecord
-      setActivePayment(payment)
-
-      const dest = payment.contractAddress
-      if (!dest) {
-        throw new Error('Contract address not configured on server')
-      }
-
-      const amount = payment.grossAmountNanoton || quote?.grossAmountNanoton
-      if (!amount) throw new Error('Missing subscription amount from server')
-
-      const payload = payment.contractPayloadBoc
-      if (!payload) {
-        throw new Error('Missing signed contract payload from server')
-      }
-
-      const tx = await tonConnectUI.sendTransaction({
-        validUntil: Math.floor(Date.now() / 1000) + 600,
-        network: CHAIN.TESTNET,
-        messages: [
-          {
-            address: dest,
-            amount,
-            payload,
-          },
-        ],
-      })
-
-      // TON Connect returns a BOC, not a chain tx hash — never treat BOC as activation proof
-      const boc = tx.boc
-      const submit = await apiService.submitPaymentTx(payment.id, boc, { inboundBoc: boc })
-      setActivePayment(submit.payment as PaymentRecord)
-      hapticFeedback('light')
-
-      if ((submit.payment as PaymentRecord)?.status === 'CONFIRMED') {
-        showAlert('Subscription active — settlement verified by backend.')
-        setPollNote('Subscription activated after verified settlement.')
-      } else {
-        showAlert('Payment submitted — confirming on testnet. Access stays inactive until verified.')
-        await pollUntilSettled(payment.id)
-      }
-    } catch (error: any) {
-      console.error('Subscribe failed:', error)
-      const msg = error?.message || 'Subscription payment failed'
-      if (/reject|cancel|declined/i.test(msg)) {
-        showAlert('Wallet rejected the transaction. No payment was made.')
-      } else if (/insufficient|balance/i.test(msg)) {
-        showAlert('Insufficient testnet TON. Fund the wallet from a testnet faucet.')
-      } else if (/expired/i.test(msg)) {
-        showAlert('Authorization expired. Create a new payment intent and try again.')
-      } else {
-        showAlert(msg)
-      }
-    } finally {
-      setPaymentBusy(false)
-    }
-  }
-
-  const formatTon = (nanoton?: string | null) => {
-    if (!nanoton) return '—'
-    return `${(Number(nanoton) / 1e9).toFixed(4)} TON`
   }
 
   const walletFeatures = [
