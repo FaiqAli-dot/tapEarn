@@ -8,11 +8,10 @@ import { signSessionToken } from '../src/middleware/auth.js';
 import User from '../src/models/User.js';
 import Campaign from '../src/models/Campaign.js';
 import AdminPanelUser from '../src/models/AdminPanelUser.js';
-import {
-  bootstrapAdminPanelUser,
-  DEFAULT_BOOTSTRAP_USERNAME,
-  DEFAULT_BOOTSTRAP_PASSWORD
-} from '../src/services/adminPanelService.js';
+import { bootstrapAdminPanelUser } from '../src/services/adminPanelService.js';
+
+const TEST_BOOTSTRAP_USERNAME = 'testadmin';
+const TEST_BOOTSTRAP_PASSWORD = 'test-bootstrap-pass-1';
 
 let memoryServer;
 let app;
@@ -28,8 +27,8 @@ before(async () => {
   process.env.ALLOW_DEV_AUTH = 'true';
   process.env.ADMIN_TELEGRAM_IDS = '999';
   process.env.RATE_LIMIT_MAX_REQUESTS = '100000';
-  delete process.env.ADMIN_PANEL_BOOTSTRAP_USERNAME;
-  delete process.env.ADMIN_PANEL_BOOTSTRAP_PASSWORD;
+  process.env.ADMIN_PANEL_BOOTSTRAP_USERNAME = TEST_BOOTSTRAP_USERNAME;
+  process.env.ADMIN_PANEL_BOOTSTRAP_PASSWORD = TEST_BOOTSTRAP_PASSWORD;
 
   memoryServer = await MongoMemoryServer.create();
   await mongoose.connect(memoryServer.getUri('tapearn-admin-panel-test'));
@@ -47,6 +46,8 @@ beforeEach(async () => {
     Campaign.deleteMany({}),
     AdminPanelUser.deleteMany({})
   ]);
+  process.env.ADMIN_PANEL_BOOTSTRAP_USERNAME = TEST_BOOTSTRAP_USERNAME;
+  process.env.ADMIN_PANEL_BOOTSTRAP_PASSWORD = TEST_BOOTSTRAP_PASSWORD;
   await bootstrapAdminPanelUser();
 });
 
@@ -55,20 +56,20 @@ describe('Admin panel auth', () => {
     const res = await request(app)
       .post('/api/admin-panel/login')
       .send({
-        username: DEFAULT_BOOTSTRAP_USERNAME,
-        password: DEFAULT_BOOTSTRAP_PASSWORD
+        username: TEST_BOOTSTRAP_USERNAME,
+        password: TEST_BOOTSTRAP_PASSWORD
       });
 
     assert.equal(res.status, 200);
     assert.ok(res.body.token);
-    assert.equal(res.body.user.username, DEFAULT_BOOTSTRAP_USERNAME);
+    assert.equal(res.body.user.username, TEST_BOOTSTRAP_USERNAME);
   });
 
   it('rejects wrong password', async () => {
     const res = await request(app)
       .post('/api/admin-panel/login')
       .send({
-        username: DEFAULT_BOOTSTRAP_USERNAME,
+        username: TEST_BOOTSTRAP_USERNAME,
         password: 'wrong-password'
       });
 
@@ -89,15 +90,15 @@ describe('Admin panel auth', () => {
     const login = await request(app)
       .post('/api/admin-panel/login')
       .send({
-        username: DEFAULT_BOOTSTRAP_USERNAME,
-        password: DEFAULT_BOOTSTRAP_PASSWORD
+        username: TEST_BOOTSTRAP_USERNAME,
+        password: TEST_BOOTSTRAP_PASSWORD
       });
 
     const change = await request(app)
       .post('/api/admin-panel/credentials')
       .set({ Authorization: `Bearer ${login.body.token}` })
       .send({
-        currentPassword: DEFAULT_BOOTSTRAP_PASSWORD,
+        currentPassword: TEST_BOOTSTRAP_PASSWORD,
         newUsername: 'yorzaadmin',
         newPassword: 'NewPass789'
       });
@@ -109,8 +110,8 @@ describe('Admin panel auth', () => {
     const oldLogin = await request(app)
       .post('/api/admin-panel/login')
       .send({
-        username: DEFAULT_BOOTSTRAP_USERNAME,
-        password: DEFAULT_BOOTSTRAP_PASSWORD
+        username: TEST_BOOTSTRAP_USERNAME,
+        password: TEST_BOOTSTRAP_PASSWORD
       });
     assert.equal(oldLogin.status, 401);
 
@@ -128,8 +129,8 @@ describe('Admin panel auth', () => {
     const login = await request(app)
       .post('/api/admin-panel/login')
       .send({
-        username: DEFAULT_BOOTSTRAP_USERNAME,
-        password: DEFAULT_BOOTSTRAP_PASSWORD
+        username: TEST_BOOTSTRAP_USERNAME,
+        password: TEST_BOOTSTRAP_PASSWORD
       });
 
     const change = await request(app)
@@ -149,8 +150,8 @@ describe('Admin panel JWT + Telegram admin coexistence', () => {
     const login = await request(app)
       .post('/api/admin-panel/login')
       .send({
-        username: DEFAULT_BOOTSTRAP_USERNAME,
-        password: DEFAULT_BOOTSTRAP_PASSWORD
+        username: TEST_BOOTSTRAP_USERNAME,
+        password: TEST_BOOTSTRAP_PASSWORD
       });
 
     const create = await request(app)
