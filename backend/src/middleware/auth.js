@@ -68,6 +68,26 @@ export function requireAuth(req, res, next) {
   }
 }
 
+/**
+ * Player Mini App routes only — reject admin-panel JWTs that lack telegramId.
+ * Must run after requireAuth.
+ */
+export function requirePlayerAuth(req, res, next) {
+  if (req.isAdminPanel || isAdminPanelToken(req.auth)) {
+    return res.status(401).json({
+      success: false,
+      error: 'Player session required'
+    });
+  }
+  if (!req.telegramId) {
+    return res.status(401).json({
+      success: false,
+      error: 'Authentication required'
+    });
+  }
+  next();
+}
+
 export function isDevAuthEnabled() {
   return (
     process.env.ALLOW_DEV_AUTH === 'true' &&
