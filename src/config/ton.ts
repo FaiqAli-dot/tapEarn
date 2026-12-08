@@ -7,6 +7,31 @@ export const PRODUCTION_ICON_URL =
 
 export const TON_TESTNET_EXPLORER_BASE = 'https://testnet.tonscan.org'
 
+/** Public settlement / treasury proof explorer (mainnet Tonviewer by default). */
+export const TONVIEWER_BASE = 'https://tonviewer.com'
+
+export function resolvePublicTonviewerBase(): string {
+  const fromEnv = (import.meta as any).env?.VITE_PUBLIC_TONVIEWER_BASE as string | undefined
+  if (fromEnv) return fromEnv.replace(/\/+$/, '')
+  return TONVIEWER_BASE
+}
+
+/** Official public treasury (optional build-time value; API may override at runtime). */
+export function resolvePublicTreasuryAddress(): string | null {
+  const fromEnv = (import.meta as any).env?.VITE_PUBLIC_TON_TREASURY_ADDRESS as
+    | string
+    | undefined
+  const trimmed = typeof fromEnv === 'string' ? fromEnv.trim() : ''
+  return trimmed || null
+}
+
+export function maskWalletAddress(address: string | null | undefined): string | null {
+  if (!address || typeof address !== 'string') return null
+  const trimmed = address.trim()
+  if (trimmed.length < 10) return `${trimmed.slice(0, 2)}…`
+  return `${trimmed.slice(0, 4)}…${trimmed.slice(-4)}`
+}
+
 export function resolveTonConnectManifestUrl(): string {
   const fromEnv = (import.meta as any).env?.VITE_TON_CONNECT_MANIFEST_URL as string | undefined
   if (fromEnv) return fromEnv
@@ -41,4 +66,12 @@ export function tonExplorerAddressUrl(address: string): string {
 
 export function tonExplorerTxUrl(txHash: string): string {
   return `${TON_TESTNET_EXPLORER_BASE}/tx/${txHash}`
+}
+
+export function tonviewerAddressUrl(address: string): string {
+  return `${resolvePublicTonviewerBase()}/${encodeURIComponent(address)}`
+}
+
+export function tonviewerTxUrl(txHash: string): string {
+  return `${resolvePublicTonviewerBase()}/transaction/${encodeURIComponent(txHash)}`
 }

@@ -3,7 +3,12 @@ import { motion } from 'framer-motion'
 import { useTelegram } from '../hooks/useTelegram'
 import { GameState, Referral } from '../types/game'
 import { apiService } from '../services/api'
-import { tonExplorerTxUrl } from '../config/ton'
+import {
+  resolvePublicTreasuryAddress,
+  tonExplorerTxUrl,
+  tonviewerAddressUrl,
+  tonviewerTxUrl,
+} from '../config/ton'
 import {
   Copy,
   Check,
@@ -13,11 +18,22 @@ import {
   User,
   Loader2,
   Coins,
+  ShieldCheck,
+  Link2,
 } from 'lucide-react'
 
 interface InviteFriendsScreenProps {
   gameState: GameState
   referralLink: string | null
+}
+
+interface PublicSettledPayout {
+  maskedWallet: string
+  referrerShareStars: number
+  amountLabel: string
+  settlementTxHash: string
+  explorerUrl: string
+  settledAt: string | null
 }
 
 const InviteFriendsScreen: React.FC<InviteFriendsScreenProps> = ({ gameState, referralLink }) => {
@@ -29,6 +45,16 @@ const InviteFriendsScreen: React.FC<InviteFriendsScreenProps> = ({ gameState, re
   const [tonPayouts, setTonPayouts] = useState<any[]>([])
   const [starsPayouts, setStarsPayouts] = useState<any[]>([])
   const [subscriptions, setSubscriptions] = useState<any[]>([])
+  const [settledFeed, setSettledFeed] = useState<PublicSettledPayout[]>([])
+  const [feedLoading, setFeedLoading] = useState(true)
+  const [treasuryAddress, setTreasuryAddress] = useState<string | null>(
+    resolvePublicTreasuryAddress()
+  )
+  const [treasuryExplorerUrl, setTreasuryExplorerUrl] = useState<string | null>(
+    resolvePublicTreasuryAddress()
+      ? tonviewerAddressUrl(resolvePublicTreasuryAddress() as string)
+      : null
+  )
 
   const botUsername = (
     (import.meta as any).env?.VITE_TELEGRAM_BOT_USERNAME || 'YORZAEARNBOT'
@@ -61,6 +87,26 @@ const InviteFriendsScreen: React.FC<InviteFriendsScreenProps> = ({ gameState, re
     load()
   }, [])
 
+  useEffect(() => {
+    const loadTrust = async () => {
+      try {
+        const trust = await apiService.getPublicAffiliateTrust(20)
+        setSettledFeed(trust.settledPayouts || [])
+        if (trust.treasuryAddress) {
+          setTreasuryAddress(trust.treasuryAddress)
+          setTreasuryExplorerUrl(
+            trust.treasuryExplorerUrl || tonviewerAddressUrl(trust.treasuryAddress)
+          )
+        }
+      } catch (error) {
+        console.error('Failed to load public affiliate trust feed:', error)
+      } finally {
+        setFeedLoading(false)
+      }
+    }
+    loadTrust()
+  }, [])
+
   const handleCopyLink = async () => {
     try {
       await navigator.clipboard.writeText(link)
@@ -89,6 +135,22 @@ const InviteFriendsScreen: React.FC<InviteFriendsScreenProps> = ({ gameState, re
       <div className="text-center mb-6">
         <h1 className="text-2xl font-bold text-gray-800 mb-2">Invite Friends</h1>
         <p className="text-gray-600">One-level referrals — your referrer is locked after signup</p>
+      </div>
+
+      <div className="tg-card p-4 mb-6 border border-[#e8c547]/35 bg-[#e8c547]/5">
+        <div className="flex items-start gap-3">
+          <div className="w-10 h-10 rounded-full bg-[#e8c547]/20 flex items-center justify-center shrink-0">
+            <ShieldCheck className="w-5 h-5 text-[#b8860b]" />
+          </div>
+          <div>
+            <h2 className="text-base font-semibold text-gray-800 mb-1">Zero upfront risk</h2>
+            <p className="text-sm text-gray-600 leading-relaxed">
+              Affiliates never deposit. Share your free invite link. Friends pay with Telegram Stars
+              checkout. YORZA shares 50% of net proceeds from each friend’s first Stars month (paid
+              later in TON after Fragment clearance).
+            </p>
+          </div>
+        </div>
       </div>
 
       <div className="tg-card p-6 mb-6">
@@ -151,6 +213,78 @@ const InviteFriendsScreen: React.FC<InviteFriendsScreenProps> = ({ gameState, re
       </div>
 
       <div className="tg-card p-4 mb-6">
+        <h3 className="text-lg font-semibold text-gray-800 mb-3 flex items-center gap-2">
+          <Coins className="w-5 h-5 text-amber-600" />
+          Verified payouts
+        </h3>
+        <p className="text-xs text-gray-500 mb-3">
+          Recent settled referral TON payouts with public Tonviewer proof. Same settlement data can
+          power weekly @YORZA “Payouts Sent” receipts.
+        </p>
+        {feedLoading ? (
+          <div className="flex justify-center py-6">
+            <Loader2 className="w-6 h-6 text-blue-500 animate-spin" />
+          </div>
+        ) : settledFeed.length > 0 ? (
+          <div className="space-y-2">
+            {settledFeed.map((p) => (
+              <div
+                key={p.settlementTxHash}
+                className="flex items-center justify-between gap-3 p-3 bg-gray-50 rounded-lg text-sm"
+              >
+                <div className="min-w-0">
+                  <div className="font-mono text-gray-800 truncate">{p.maskedWallet}</div>
+                  <div className="text-xs text-gray-500">{p.amountLabel || '50 Stars in TON'}</div>
+                </div>
+                <button
+                  className="text-blue-600 text-xs underline shrink-0 flex items-center gap-1"
+                  onClick={() =>
+                    window.open(p.explorerUrl || tonviewerTxUrl(p.settlementTxHash), '_blank')
+                  }
+                >
+                  Tonviewer
+                  <ExternalLink className="w-3 h-3" />
+                </button>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="text-center py-6 text-gray-500 text-sm">
+            <p>No settled referral payouts yet.</p>
+            <p className="mt-1">Settled transfers will appear here with Tonviewer links.</p>
+          </div>
+        )}
+
+        <div className="mt-4 pt-4 border-t border-gray-100">
+          <div className="flex items-start gap-2">
+            <Link2 className="w-4 h-4 text-gray-400 mt-0.5 shrink-0" />
+            <div className="min-w-0">
+              <p className="text-xs font-medium text-gray-700">YORZA treasury</p>
+              {treasuryAddress ? (
+                <button
+                  className="text-xs font-mono text-blue-600 underline break-all text-left"
+                  onClick={() =>
+                    window.open(
+                      treasuryExplorerUrl || tonviewerAddressUrl(treasuryAddress),
+                      '_blank'
+                    )
+                  }
+                >
+                  {treasuryAddress}
+                </button>
+              ) : (
+                <p className="text-xs text-gray-500">
+                  Official treasury address coming soon. Configure{' '}
+                  <span className="font-mono">PUBLIC_TON_TREASURY_ADDRESS</span> on the API (or{' '}
+                  <span className="font-mono">VITE_PUBLIC_TON_TREASURY_ADDRESS</span> for Pages).
+                </p>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="tg-card p-4 mb-6">
         <h3 className="text-lg font-semibold text-gray-800 mb-4">Your Referrals</h3>
         {loading ? (
           <div className="flex justify-center py-6">
@@ -197,12 +331,12 @@ const InviteFriendsScreen: React.FC<InviteFriendsScreenProps> = ({ gameState, re
       <div className="tg-card p-4">
         <h3 className="text-lg font-semibold text-gray-800 mb-3">How It Works</h3>
         <div className="space-y-2 text-sm text-gray-600">
-          <p>1. Share your Telegram deep link with friends.</p>
-          <p>2. When they open @YORZAEARNBOT with your link, they are linked as your referral.</p>
+          <p>1. Share your free Telegram deep link — you never deposit or prepay.</p>
+          <p>2. When friends open @YORZAEARNBOT with your link, they are locked as your referral.</p>
           <p>
-            3. When they subscribe for 100 Stars on their first month, you are owed 50 Stars paid in
-            TON after Fragment clearance (~21 days) — only if your wallet is verified at the time of
-            their payment.
+            3. Friends subscribe with Telegram Stars (100★ / month). On their first month, YORZA
+            shares 50% of net proceeds with you — 50 Stars paid in TON after Fragment clearance
+            (~21 days) — only if your wallet is verified at payment time.
           </p>
           <p>4. Referrer assignment is permanent and cannot be changed.</p>
         </div>
@@ -218,7 +352,7 @@ const InviteFriendsScreen: React.FC<InviteFriendsScreenProps> = ({ gameState, re
         <div className="tg-card p-4 mt-4">
           <h3 className="text-lg font-semibold text-gray-800 mb-3 flex items-center gap-2">
             <Coins className="w-5 h-5 text-amber-600" />
-            Referral Payout History
+            Your Referral Payout History
           </h3>
           {starsPayouts.length > 0 && (
             <div className="space-y-2 mb-4">
@@ -247,12 +381,14 @@ const InviteFriendsScreen: React.FC<InviteFriendsScreenProps> = ({ gameState, re
                       className="text-blue-600 text-xs underline mt-1"
                       onClick={() =>
                         window.open(
-                          p.explorerUrl || tonExplorerTxUrl(p.settlementTxHash),
+                          p.settlementTxHash
+                            ? tonviewerTxUrl(p.settlementTxHash)
+                            : p.explorerUrl || tonExplorerTxUrl(p.settlementTxHash),
                           '_blank'
                         )
                       }
                     >
-                      View on testnet explorer
+                      View on Tonviewer
                     </button>
                   )}
                 </div>

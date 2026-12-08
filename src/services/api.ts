@@ -454,6 +454,36 @@ class ApiService {
     return this.request('/payments/history');
   }
 
+  /** Public affiliate trust payload (no auth): treasury + recent settled referral payouts. */
+  async getPublicAffiliateTrust(limit = 20): Promise<{
+    treasuryAddress: string | null
+    treasuryExplorerUrl: string | null
+    settledPayouts: Array<{
+      maskedWallet: string
+      referrerShareStars: number
+      amountLabel: string
+      settlementTxHash: string
+      explorerUrl: string
+      settledAt: string | null
+    }>
+    settledPayoutsLimit: number
+  }> {
+    const result = await this.request(
+      `/public/affiliate-trust?limit=${encodeURIComponent(String(limit))}`,
+      {},
+      'none'
+    );
+    return result.data;
+  }
+
+  async getPublicConfig(): Promise<{
+    treasuryAddress: string | null
+    treasuryExplorerUrl: string | null
+  }> {
+    const result = await this.request('/public/config', {}, 'none');
+    return result.data;
+  }
+
   async getPointHistory(limit = 50): Promise<PointHistoryEntry[]> {
     const result = await this.request(
       `/users/point-history?limit=${encodeURIComponent(String(limit))}`

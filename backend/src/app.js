@@ -8,9 +8,11 @@ import adminCampaignRoutes from './routes/adminCampaignRoutes.js';
 import adminPanelRoutes from './routes/adminPanelRoutes.js';
 import paymentRoutes from './routes/paymentRoutes.js';
 import tonProofRoutes from './routes/tonProofRoutes.js';
+import publicRoutes from './routes/publicRoutes.js';
 import { requireAuth } from './middleware/auth.js';
 import { requireAdmin } from './middleware/adminAuth.js';
 import { generalRateLimiter } from './middleware/rateLimiter.js';
+
 
 function originFromUrl(value) {
   if (!value) return null;
@@ -66,6 +68,7 @@ export function createApp() {
   app.use('/api/admin-panel', adminPanelRoutes);
   app.use('/api/payments', paymentRoutes);
   app.use('/api/ton-proof', tonProofRoutes);
+  app.use('/api/public', publicRoutes);
 
   app.get('/health', (req, res) => {
     res.status(200).json({
