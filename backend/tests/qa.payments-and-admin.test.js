@@ -60,6 +60,10 @@ async function panelToken() {
 /**
  * Every admin-gated route mounted via app.js adminPanelRoutes / videoCodeRoutes /
  * adminCampaignRoutes (and admin-gated user reset). Login is public (excluded).
+ *
+ * HARDCODED for current `main` @ Phase 2 (26 routes). When Phase 3 Clans admin
+ * routes merge, extend this list (and the 401/403 matrix below) — do not assume
+ * this enumeration stays complete across later phases.
  */
 const ADMIN_ROUTES = [
   // admin-panel (requireAuth + requireAdminPanel)
@@ -558,8 +562,19 @@ describe('QA Stars refunds — stacked / gapped / zero-duration / race / share',
       }
     });
 
-    // Give first claim a moment to take PROCESSING
-    await new Promise((r) => setTimeout(r, 30));
+    // Bounded poll until the first claim lands as PROCESSING (avoid flaky fixed sleeps).
+    const pollDeadline = Date.now() + 5_000;
+    let claimed = null;
+    while (Date.now() < pollDeadline) {
+      claimed = await Payment.findById(payment._id);
+      if (claimed?.refundStatus === 'PROCESSING') break;
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    assert.equal(
+      claimed?.refundStatus,
+      'PROCESSING',
+      'first approve must claim PROCESSING before racing the second approve'
+    );
 
     await assert.rejects(
       () =>
@@ -668,7 +683,8 @@ describe('QA Stars refunds — stacked / gapped / zero-duration / race / share',
 
 describe('QA admin route enumeration — unauth 401 & non-admin 403', () => {
   it('enumerates every admin route: no token → 401', async () => {
-    assert.ok(ADMIN_ROUTES.length >= 20, 'admin route list incomplete');
+    // 26 routes on current main (Phase 2). Extend ADMIN_ROUTES when Phase 3 Clans land.
+    assert.equal(ADMIN_ROUTES.length, 26, 'admin route list out of date vs current main');
 
     for (const route of ADMIN_ROUTES) {
       const req = request(app)[route.method](route.path);

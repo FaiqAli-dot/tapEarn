@@ -417,8 +417,10 @@ describe('QA privacy — no raw Telegram userId on public/leaderboard surfaces',
 });
 
 describe('QA compliance scans — placeholders & forbidden marketing copy', () => {
-  it('lists remaining [OPERATOR]/[JURISDICTION] placeholders (owner launch items)', () => {
+  it('lists remaining [OPERATOR LEGAL NAME]/[JURISDICTION] placeholders (owner launch items)', () => {
     // Scan product UI/source only — docs/QA_REPORT.md intentionally cites these tokens.
+    // Match the exact LegalPage tokens (not a bare `[OPERATOR]` substring).
+    const PLACEHOLDER_TOKENS = ['[OPERATOR LEGAL NAME]', '[JURISDICTION]'];
     const files = walkFiles(path.join(REPO_ROOT, 'src'), ['.tsx', '.ts', '.jsx', '.js']);
 
     const hits = [];
@@ -426,7 +428,7 @@ describe('QA compliance scans — placeholders & forbidden marketing copy', () =
       const text = fs.readFileSync(file, 'utf8');
       const lines = text.split('\n');
       lines.forEach((line, idx) => {
-        if (line.includes('[OPERATOR]') || line.includes('[JURISDICTION]')) {
+        if (PLACEHOLDER_TOKENS.some((token) => line.includes(token))) {
           hits.push({
             file: path.relative(REPO_ROOT, file),
             line: idx + 1,
@@ -438,6 +440,14 @@ describe('QA compliance scans — placeholders & forbidden marketing copy', () =
 
     // Known remaining placeholders on LegalPage — owner launch checklist.
     assert.ok(hits.length >= 1, 'expected LegalPage placeholders');
+    assert.ok(
+      hits.some((h) => h.text.includes('[OPERATOR LEGAL NAME]')),
+      'expected exact [OPERATOR LEGAL NAME] token'
+    );
+    assert.ok(
+      hits.some((h) => h.text.includes('[JURISDICTION]')),
+      'expected exact [JURISDICTION] token'
+    );
     assert.ok(
       hits.every((h) => h.file.includes('LegalPage')),
       `unexpected placeholder locations: ${JSON.stringify(hits)}`
