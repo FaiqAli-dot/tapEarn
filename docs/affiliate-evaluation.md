@@ -3,7 +3,7 @@
 **Status:** Evaluation only — **no implementation** without explicit owner approval after reading this document.  
 **Branch base:** `main` @ `81cbc2c` (Phase 0 #23, Phase 1 #24, Phase 2 #25).  
 **Scope of this PR:** this file only (`docs/affiliate-evaluation.md`).  
-**Revision:** Owner review of PR #28 — attribution gap, dual-link architecture, cutover invariants, complete `PENDING` drain inventory, and **20% × 3 months vs 15% × 1 month**.
+**Revision 3:** Owner re-review of `577df27` — cutover reorder, grandfathering policy, drain dispositions, economics/`f` bounds, duration-raise semantics, recommendation aligned to **20% × 3 months**.
 
 ---
 
@@ -11,44 +11,45 @@
 
 ### Recommendation
 
-**Yes — replace YORZA’s manual TON referral settlement with Telegram’s native Stars Affiliate Program for Mini Apps**, after draining owed `PENDING` TON shares and updating Terms/Privacy/UI. Keep closed-loop **YP invite milestones** and decide explicitly how they reconcile with StarRef links (Section 2.2). Do **not** run TON first-month shares and StarRef commissions on the same conversion.
+**Yes — replace YORZA’s manual TON referral settlement with Telegram’s native Stars Affiliate Program for Mini Apps**, using the **reordered cutover** in §4.3 (enable StarRef → atomic flag/CTA/Terms at `CUTOVER_AT` → drain pre-cutover snapshot). Keep closed-loop **YP invite milestones** under dual-link **Option 2** unless the owner picks otherwise (§2.2). Do **not** run TON first-month shares and StarRef commissions on the same conversion (Option 3/4 only create that risk).
 
-### Exact starting commission (raise-only lock-in) — revised for owner lean
+### Exact starting commission (raise-only lock-in)
 
-| Option | Rate | Duration | Verdict |
+| Option | Rate | Duration | Role |
 | --- | ---: | ---: | --- |
-| A (prior doc default) | **15%** | **1 month** | Max raise-only optionality; affiliate EV far below today’s 50★ first-month promise |
-| B (owner lean) | **20%** | **3 months** | Near parity with current ~50★ EV by M3 under modeled retention (~45★); locks a higher floor |
-| C (step path) | **20%** | **1 month** | Middle ground: competitive first-month rate, duration still raisable to 3 |
+| A | **15%** | **1 month** | Max optionality; severe cut vs today’s 50★ promise |
+| B **(owner lean = doc recommendation)** | **20%** | **3 months** | Near upper-bound parity with current EV by M3 (~45★ modeled); locks renewal-tax floor |
+| C (exception path) | **20%** | **1 month** | Only if `FEATURE_STARS_AUTO_RENEW` will enable within **1–2 cycles** — keep duration short until renewal tax is understood |
 
-**Clear recommendation for YORZA now:** start at **20% × 1 month**, then **raise duration to 3 months** after 1–2 billing cycles of refund/attribution data — **unless** creator recruitment is already blocked without a 3-month story, in which case lock **20% × 3 months** on day one.
+**Clear recommendation:** **Start at the owner’s 20% × 3 months**, unless auto-renew is enabling within 1–2 billing cycles — then start **20% × 1 month**.
 
-Why not jump straight to the owner’s lean of **20% × 3 months** by default:
+Why the prior “step up from 20%×1 → ×3” default is weakened:
 
-- Raise-only means a 3-month floor cannot be shortened without terminating the program (~24h link death + cooldown).
-- Auto-renew (when enabled) makes a 3-month window tax **renewals**, not just first purchase — the long-run cost on the ~356 renewing target is materially higher than 15% × 1 or 20% × 1 (Section 3.7).
-- Affiliate motivation: **20% × 3** is the honest match to “about as good as today’s 50★” under modeled retention; **20% × 1** is still better than **15% × 1** for creators and leaves the duration lever unused.
+1. **Duration raises are treated as prospective-only for planning** (§3.7.1): already-imported referrals keep their originally established window. Early creators under ×1 do **not** automatically get ×3 on their existing referred users when you later raise duration.
+2. On the doc’s own corrected numbers, the **optionality premium** of starting ×1 instead of ×3 is only ~**1,590–1,780★/mo** (~**$21–$23** @ $0.013) in a realistic “balanced” mix — small vs launching with a **−60% Month-1** cut vs today’s 50★ brand (§3.7).
+3. **20% × 3** is the honest creator story that approaches current M3 EV without waiting on an unproven raise.
 
-**Do not** start at 25–30% or a 6-month window. Those floors are hard to unwind.
+**Do not** start at 25–30% or a 6-month window.
 
-Full side-by-side numbers: **Section 3.7**.
+Full side-by-side: **§3.7**. Cutover must follow **§4.3 Z2** (not “drain-to-zero then freeze”).
 
 ### Why replace (product + ops)
 
-Verified on `main` today: first Stars month → `floor(stars/2)` = **50 Stars** share → `Payment.referrerShareStatus = PENDING` → admin pastes a TON tx hash → public “verified payouts” feed. That path requires a **verified TON wallet**, a **public treasury**, and **manual settlement** after a display-only ~21-day Fragment hold (`adminReferralPayoutService.js`). Native Stars affiliate moves attribution, hold, and payout into Telegram Stars — removing operator treasury payout ops and most virtual-asset payout surface.
+Verified on `main` today: first Stars month → `floor(stars/2)` = **50 Stars** share → `Payment.referrerShareStatus = PENDING` → admin pastes a TON tx hash → public “verified payouts” feed. That path requires a **verified TON wallet**, a **public treasury**, and **manual settlement** after a display-only ~21-day Fragment hold. Native Stars affiliate moves attribution, hold, and payout into Telegram Stars — **reducing / shifting** (not eliminating) virtual-asset surface (§5).
 
-### Hard problems this revision surfaces (must resolve before implementation)
+### Hard problems (must resolve before implementation)
 
-1. **First-start attribution gap** — StarRef only attributes users who have **not previously started** the Mini App via that referral flow; YORZA’s `ref_` binding is also first-touch-at-signup but differs in edge cases (Section 2.1).
-2. **Dual-link split** — StarRef links bypass YORZA YP milestones and velocity caps unless architecture reconciles them (Section 2.2).
-3. **Cutover / rollback invariants** — zero-pay and double-pay guards need explicit state tags (Section 4.3).
+1. **First-start attribution gap** (§2.1).
+2. **Dual-link split** (§2.2) — StarRef bypasses YP milestones + velocity unless reconciled.
+3. **Cutover ordering + grandfathering** (§4.3) — drain-before-freeze never reaches 0; pre-cutover `ref_` → post-cutover first pay is a **policy** cohort, not a hidden “zero-pay invariant.”
+4. **Economics honesty** (§3.6–3.7) — `f=1` is not a steady-state bound; 45★ is an upper bound given join→pay lag.
 
-### Owner-only decisions (not made here)
+### Owner-only decisions
 
-- Dubai licence / **VARA vs non-virtual-asset** positioning once TON payouts stop.
-- Legal operator name + jurisdiction placeholders on `/terms` and `/privacy`.
-- Final lock-in of **commission % and duration** (raise-only after activation) — choose among A / B / C above.
-- Dual-link architecture option (Section 2.2 Options 1–4).
+- Dubai licence / **VARA** positioning (reduced/shifted, not eliminated — §5).
+- Legal operator name + jurisdiction on `/terms` and `/privacy`.
+- Lock-in: **20% × 3** (recommended) vs **20% × 1** if auto-renew is imminent.
+- Dual-link option (§2.2) and **grandfathering policy** for pre-cutover `ref_` / post-cutover first-pay (§4.3 G).
 
 ---
 
@@ -58,574 +59,456 @@ Verified on `main` today: first Stars month → `floor(stars/2)` = **50 Stars** 
 
 | Tag | Meaning |
 | --- | --- |
-| **[VERIFIED]** | From Telegram public docs (blog, Affiliate ToS, MTProto `bots` / referrals API). |
-| **[MODELED]** | Assumption for YORZA economics or migration planning — not a Telegram guarantee. |
-| **[CODE]** | Behavior verified in this repo on `main` @ `81cbc2c`. |
+| **[VERIFIED]** | Telegram public docs (blog, Affiliate ToS, MTProto referrals API). |
+| **[MODELED]** | YORZA planning assumption — not a Telegram guarantee. |
+| **[CODE]** | Behavior on `main` @ `81cbc2c`. |
+| **[BEST READING]** | Strong inference from docs; not an explicit Telegram FAQ line. |
 
 ### Program mechanics **[VERIFIED]**
 
-1. Mini App owner creates an affiliate program (Mini App profile → Edit → Affiliate Program, or MTProto `bots.updateStarRefProgram`).
-2. Owner sets:
-   - **`commission_permille`** — Stars to the affiliate per 1000 Stars the bot receives from referred users’ in-app Stars purchases (e.g. 200 = 20%).
-   - **`duration_months`** (optional) — per-referral earning window starting when the referred user **joins / starts the Mini App via the affiliate link**. If omitted, docs describe no expiration (“eternal”).
-3. Users, channels, and other mini-app owners **join** as affiliates (`payments.connectStarRefBot` / client UI), receive a **unique affiliate URL**, and earn automatically on qualifying Stars purchases (including renewals) **inside the commission period**.
-4. Telegram credits commissions to the affiliate’s chosen **Star balance** (personal / owned channel / owned mini app). Stars **cannot** be moved between balances after link creation; a new link is needed for a different balance.
-5. Intended for **digital goods/services paid in Stars**. Physical goods via third-party providers do **not** generate affiliate commissions.
+1. Owner creates program (Mini App profile → Affiliate Program, or `bots.updateStarRefProgram`).
+2. Sets **`commission_permille`** (e.g. 200 = 20%) and optional **`duration_months`** (per-referral window from **join / first start via affiliate link**; omit → no expiration per docs).
+3. Affiliates join, get unique StarRef URL; earn on qualifying in-app Stars purchases (incl. renewals) inside the period.
+4. Telegram credits the affiliate’s chosen Star balance (personal / channel / mini app).
+5. Digital Stars goods only — physical goods via third-party providers do not commission.
 
-Sources: [Affiliate Programs blog](https://telegram.org/blog/affiliate-programs), [Affiliate ToS](https://telegram.org/tos/affiliate-program), [MTProto referrals](https://core.telegram.org/api/bots/referrals), [`bots.updateStarRefProgram`](https://core.telegram.org/method/bots.updateStarRefProgram).
+Sources: [blog](https://telegram.org/blog/affiliate-programs), [ToS](https://telegram.org/tos/affiliate-program), [MTProto referrals](https://core.telegram.org/api/bots/referrals), [`bots.updateStarRefProgram`](https://core.telegram.org/method/bots.updateStarRefProgram).
 
 ### Raise-only / terminate-to-lower **[VERIFIED]**
 
-- After creation, **commission and duration may only be raised**.
-- To lower either: terminate (`commission_permille = 0`), wait until `userFull.starref_program.end_date` (~**24 hours**), then create a new program (`STARREF_AWAITING_END` if too early).
-- After termination: links invalidate; affiliates **keep** prior earnings; referred users **continue** generating commission until **their** original period ends.
+- Rate and duration may **only be raised** after creation.
+- To lower: terminate (`commission_permille = 0`), wait ~**24h** (`end_date` / `STARREF_AWAITING_END`), recreate.
+- After termination: links die; prior earnings kept; referred users continue until **their originally established** period ends.
 
 ### Hold, refunds, expiry **[VERIFIED]**
 
-- Affiliate-earned Stars **cannot be used, converted, or withdrawn for 21 days** after receipt (Affiliate ToS §3.2).
-- On refund (developer or Apple/Google), Telegram **may debit** the affiliate balance. Bot API `AffiliateInfo` amounts can be **negative** for refunds.
-- Affiliate-earned Stars expire after **3 years** if unused (ToS §5.3).
+- Affiliate Stars: **21-day** no use/convert/withdraw after receipt.
+- Refunds may **debit** affiliate balances (`AffiliateInfo` can be negative).
+- Affiliate Stars expire after **3 years** unused.
 
 ### Rate bounds **[VERIFIED with live-config caveat]**
 
-Client config documents defaults roughly **`starref_min_commission_permille = 1`** (0.1%) to **`starref_max_commission_permille = 800`** (80%). Live bounds come from `help.getAppConfig` and may differ by client/region. Availability also gated by `starref_program_allowed` / `starref_connect_allowed`.
+Defaults documented ~**1–800 permille** (0.1%–80%); live via `help.getAppConfig`. Gated by `starref_program_allowed` / `starref_connect_allowed`.
 
 ### HTTP Bot API vs MTProto **[VERIFIED]**
 
-- Creating/editing the program is **MTProto / Telegram client UI**, not an HTTP Bot API “setAffiliate” method.
-- HTTP Bot API surfaces affiliate data on Star transactions (`AffiliateInfo`, `TransactionPartnerAffiliateProgram`) for ledger visibility — useful for ops dashboards, **not** required to run the program.
+Program create/edit = MTProto / client UI. HTTP Bot API exposes `AffiliateInfo` on star transactions for observation — useful after the fact, **not** available as a reliable stamp at YORZA `confirmStarsPayment` time (§4.3).
 
-There is **no** `startapp` / clan deep-link format in this repo (grep-empty on `main`). Bot `/start ref_CODE` opens the Mini App with `?start=` (`telegramBot.js`, `useTelegram.ts`, `userRoutes.js`).
+No `startapp` / clan deep-link format in this repo. YORZA uses `t.me/<bot>?start=ref_<CODE>`.
 
-### Caveats relevant to YORZA
+### Caveats
 
-1. **Raise-only** makes conservative starts mandatory (but “conservative” ≠ always 15% × 1 — see Section 3.7).
-2. Native **21-day hold** is on the **affiliate’s Stars**, not on YORZA’s treasury TON send.
-3. YORZA’s current “21-day Fragment hold” is **display-only** in admin UI; `settleStarsReferralPayout` does **not** enforce it server-side **[CODE]**.
-4. Refunds today void `PENDING` shares in-app (`starsRefundService.js`); under native, Telegram may claw back affiliate Stars — YORZA should still clamp entitlements as today.
-5. Program may be unavailable by region/user/config without notice (ToS §4) **[VERIFIED]**.
-6. **First-start attribution** and **dual links** are the two largest product gaps vs today’s `ref_` system (Sections 2.1–2.2).
+1. Raise-only + **prospective duration raises** (§3.7.1) favor locking the creator story you actually need.
+2. Native 21-day hold is on **affiliate Stars**, not YORZA treasury TON.
+3. YORZA’s 21-day Fragment hold is **display-only**; settle API does not enforce it **[CODE]**.
+4. `confirmedAt` is **webhook / confirm time**, not purchase time at Telegram’s edge (§4.3).
+5. First-start attribution + dual links remain the largest product gaps (§2.1–2.2).
 
 ---
 
 ### 2.1 First-start attribution gap (StarRef vs YORZA `ref_`)
 
-#### What Telegram StarRef attributes **[VERIFIED]**
+#### StarRef **[VERIFIED]**
 
-Official wording (blog + MTProto referrals docs):
+Successful referral = user **starts the mini app for the first time** after following the affiliate link. Period runs `duration_months` from that import. Already-started users are generally **not** re-attributed. Edge cases (reinstall, delete chat) = **[MODELED]** until proven on a test bot.
 
-> Any Telegram user who **starts the mini app for the first time** after following a referral link will be considered a successful referral — and any purchases they make with Telegram Stars will earn commissions for the respective affiliate.
+#### YORZA `ref_` today **[CODE]**
 
-Commission period then runs `duration_months` from that **import / first-start-via-link** moment (ToS §2.1).
+| Rule | Behavior |
+| --- | --- |
+| Bind on first user create | `applyReferralOnSignup` |
+| Already referred | Locked — no rebind |
+| Velocity | 3/hr, 10/day |
+| Stars share | Uses `referrerId` at first Stars confirm; needs referrer wallet |
+| Consumed without pay | `tonFirstCommissionConsumed=true` even if share stays `NONE` |
 
-**Implication:** if a user has **already started** the bot / Mini App (organic, friend `ref_`, ads, prior `/start`), a later click on a StarRef link generally **does not** re-attribute them. StarRef is a **cold first-start** system, not a last-click retargeting system.
+#### Gap matrix (summary)
 
-Exact edge cases (already opened Mini App via WebApp button without `/start`, deleted chat and returned, etc.) are **Telegram-platform behavior** — treat as **[MODELED]** until proven in a live test bot. Do not promise retargeting attribution in marketing copy.
-
-#### What YORZA `ref_` attributes today **[CODE]**
-
-| Rule | Behavior | Source |
-| --- | --- | --- |
-| When binding runs | On **first user create** via `applyReferralOnSignup` | `referralService.js`, `userController.js` |
-| Already referred | Rejected (`already_referred`) — `referrerId` / `referredBy` locked permanently | `referralService.js` |
-| Self-referral | Rejected | same |
-| Velocity | 3/hr, 10/day on referrer’s `referrals[].joinedAt` | `checkReferralVelocity` |
-| Late `ref_` after account exists | **No rebind** — signup path only | `applyReferralOnSignup` early return |
-| Stars share eligibility | Uses locked `user.referrerId` at first Stars confirm; needs referrer `walletVerified` | `applyFirstMonthReferralShare` |
-| Consumed without pay | `tonFirstCommissionConsumed = true` even if wallet missing → share stays `NONE` | `starsPaymentService.js` |
-
-So YORZA is also **first-touch-at-account-creation**, not last-click. The systems look similar at first glance but **fail different users**.
-
-#### Gap matrix (who earns / who doesn’t)
-
-| User journey | YORZA `ref_` today | StarRef native | Revenue / UX implication |
+| Journey | `ref_` today | StarRef | Implication |
 | --- | --- | --- | --- |
-| Never used bot → clicks StarRef → first start → pays | No YORZA `referrerId` unless StarRef URL also carries `ref_` (it won’t by default) | **Affiliate earns Stars** for duration | Creator paid; **YP milestones not credited** unless dual-link reconciled (2.2) |
-| Never used bot → clicks YORZA `ref_` → signup → pays | **Referrer locked**; 50★ PENDING if wallet OK | **No StarRef commission** (wrong link type) | After cutover with TON path off: referrer gets **YP only** unless they used StarRef |
-| Already started bot organically → later clicks StarRef → pays | No `referrerId` (too late) | **Typically no commission** (not first start) | **Zero affiliate pay** — both systems miss |
-| Already started via `ref_A` → later clicks StarRef of B → pays | Stays with A; A gets first-month TON share today | B typically **cannot** steal attribution | Good anti-hijack; after cutover A gets **no StarRef Stars** either (wrong rail) unless A also had StarRef on first start |
-| Starts via StarRef → later also has YORZA `ref_` in storage | If account already created without `ref_`, `ref_` never binds | StarRef already attributed | YP milestones miss; Stars still pay via Telegram |
-| Starts bot with `/start` (no ref) → opens Mini App → friend sends `ref_` before first API create | Race: whichever hits `getOrCreateUser` first wins | N/A | Existing race; StarRef doesn’t fix it |
+| Cold → StarRef → pay | No YORZA bind unless composite | Affiliate earns Stars | YP miss unless Option 2/3 |
+| Cold → `ref_` → pay | Referrer locked; 50★ if wallet OK | No StarRef | After cutover: YP only unless StarRef used |
+| Warm organic → later StarRef → pay | No bind | Typically no commission | **Zero affiliate money** |
+| `ref_` pre-cutover → first pay post-cutover | Was promised 50★ path | Not StarRef-attributed | **Grandfathering policy** (§4.3 G) — not “invariant OK” |
 
-#### Revenue implications **[MODELED]**
+#### Revenue / UX
 
-1. **Existing YORZA user base is largely ineligible for StarRef re-attribution.** Friends who already opened the Mini App cannot be “re-referred” into StarRef for Stars commission. Creators promoting into an already-warm audience earn **less** than a greenfield Mini App.
-2. **Cutover kills TON shares for `ref_`-only first starts.** If Invite UI keeps sharing only `?start=ref_CODE` after TON path is flagged off, converting referrals produce **zero Stars commission** (Telegram never saw a StarRef import) and **zero PENDING TON** — a **zero-pay** failure mode unless dual-link or mandatory StarRef share is enforced.
-3. **Warm → pay journeys** (try free → subscribe later) are fine for StarRef **only if** the **first** Mini App start was via the StarRef link. If they tried the app first, then subscribed after a creator link, creator gets **$0**.
-4. **Auto-renew** does not fix attribution: renewals only pay StarRef if the user was attributed at first start and is still inside `duration_months`.
-
-#### UX implications
-
-- Invite copy must stop promising “share this link → earn on their first month” for the **old** `ref_` URL once TON settlement is retired.
-- Creators need a **StarRef join** step (Telegram UI / Settings → My Stars / affiliate connect) to obtain the commission link — higher friction than copying `ref_` today, but unlocks channel/creator marketplace discovery.
-- Players need clear messaging: “Already opened YORZA? A new invite link won’t re-assign your referrer.”
-- Support load: “I shared my link but got nothing” will spike unless first-start rules are explained in Invite + Terms.
-
-#### Mitigation options (product — owner picks)
-
-| Mitigation | Effect | Cost |
-| --- | --- | --- |
-| **Mandatory StarRef as only share URL** after cutover | Aligns commission attribution with share CTA | Loses automatic YP binding unless reconciled (2.2) |
-| **Composite onboarding** — StarRef link landing that also deep-links `ref_` into Mini App start param | Attempt both rails on first start | Engineering + uncertain Telegram URL composition; must be proven on a test bot |
-| **Keep `ref_` for YP only**; Stars via StarRef only | Honest split | Two links / two CTAs; creator confusion |
-| **Grandfather warm users** with a temporary YORZA TON/Stars commute | Pays edge cases | Reintroduces operator payout complexity — fights the point of native |
-
-**Owner decision:** which mitigation is acceptable before enabling StarRef in production.
+- Existing warm users largely ineligible for StarRef re-attribution.
+- Invite must not promise 50★ on `ref_` after TON rail off.
+- Creators need a StarRef join step; support “I shared but got nothing” will rise without first-start copy.
 
 ---
 
-### 2.2 Dual-link split: StarRef vs YORZA `ref_` — conflict & architecture options
+### 2.2 Dual-link split: StarRef vs YORZA `ref_`
 
-#### Concrete conflict **[CODE] + [VERIFIED]**
+#### Conflict **[CODE] + [VERIFIED]**
 
-| Concern | YORZA `ref_` link `t.me/<bot>?start=ref_<CODE>` | Telegram StarRef `connectedBotStarRef.url` |
+| Concern | YORZA `ref_` | StarRef |
 | --- | --- | --- |
-| Who generates URL | YORZA backend / Invite UI from `User.referralCode` | Telegram when affiliate **joins** the program |
-| What it sets | `User.referredBy`, `User.referrerId`, `referrals[]` | Telegram-side StarRef participant record (not in YORZA DB today) |
-| YP milestones 1/5/10 | **Yes** — via `referrerId` → `maybeCreditActiveReferral` → `awardPoints` | **No** — bypasses YORZA entirely |
-| Velocity 3/hr 10/day | **Yes** — `checkReferralVelocity` on signup | **No** — Telegram does not enforce YORZA caps |
-| Stars money today | First-month 50★ → TON PENDING | N/A (not implemented) |
-| Stars money after native | Must be **off** to avoid double-pay | Automatic % for `duration_months` |
-| Wallet / ton_proof | Required for TON share | Not required |
+| YP milestones 1/5/10 | Yes | **Bypassed** |
+| Velocity 3/hr 10/day | Yes | **Bypassed** |
+| Stars money today | 50★ → TON PENDING | N/A |
+| Stars money after native | Must be off | Automatic % |
 
-**If creators share only StarRef:** velocity caps and YP milestones **do not run** → invite farms can inflate StarRef participants without hitting YORZA’s 3/hr 10/day gate; inviters get **Stars but no YP milestones**.
+**Double-pay risk by option**
 
-**If creators share only `ref_` after TON path off:** YP milestones work; **Stars commission is $0** (attribution gap / wrong rail).
+| Option | Double-pay if StarRef enabled while TON share still on? |
+| --- | --- |
+| **1** StarRef-only | Only if TON `applyFirstMonthReferralShare` still writes PENDING for somehow-linked users — avoid by flag |
+| **2** Dual independent rails | **No** under normal operation: StarRef starts create **no** `referrerId`; `ref_` starts create **no** StarRef import — money rails are disjoint |
+| **3** Composite one-link | **Yes risk** — same first start can bind both |
+| **4** Observe→bind | **Yes risk** — synthetic `referrerId` plus StarRef |
 
-**If both links circulate without reconciliation:** unpredictable mix — some users grant YP only, some Stars only, some both (if composite), some neither.
+Therefore: under **Option 2**, enabling StarRef **before** the flag flip does **not** by itself double-pay. Double-pay is an Option **3/4** (or buggy composite) problem. The real Option-2 hazard in a bad order is **zero-pay messaging** (CTA still promises 50★ on `ref_` while TON is off and StarRef isn’t the share URL) — fixed by atomic CTA/Terms at `CUTOVER_AT` (§4.3 Z2).
 
-#### Architectural options
+#### Options (trade-offs unchanged)
 
-##### Option 1 — StarRef-only for money; retire `ref_` share CTA (YP milestones become optional / sunset)
-
-- Invite primary CTA: “Join YORZA affiliate program in Telegram → copy your StarRef link.”
-- Stop promoting `ref_` in UI (may keep internally for legacy users).
-- **Pros:** Single money rail; no double-pay; matches Telegram marketplace.  
-- **Cons:** Loses YP milestone engagement loop unless rebuilt on another signal; velocity caps no longer protect signup attribution (only Telegram’s own abuse tools); existing `referrerId` graph freezes for new users.
-
-##### Option 2 — Dual independent rails (StarRef = Stars, `ref_` = YP only) **[recommended default if milestones stay]**
-
-- Two explicit CTAs or one screen with “Earn Stars (Telegram link)” + “Earn YP milestones (YORZA link).”
-- Prefer teaching creators to share **StarRef** for paid traffic; keep `ref_` for friends who should count toward 500/1,500/3,000 YP.
-- Feature-flag: `applyFirstMonthReferralShare` **always off** when native live.
-- **Pros:** Preserves YP economy; clear separation; velocity still applies to YP path.  
-- **Cons:** Two links confuse users; StarRef-only traffic skips velocity + milestones; support burden.
-
-##### Option 3 — Composite / bridged first-start (one link attempts both)
-
-- Ideal end state: one URL that (a) imports StarRef for Telegram and (b) passes `ref_<CODE>` into Mini App `start_param` so `applyReferralOnSignup` still runs.
-- **Pros:** One share button; Stars + YP + velocity on the same first start.  
-- **Cons:** **Not verified** that StarRef URLs can carry YORZA `ref_` payloads; requires live Bot API / client experiments before promising. If impossible, do not market as one-link.
-- Implementation gate: spike PR on a test bot **before** product copy claims “one link does both.”
-
-##### Option 4 — Server-side StarRef observation → synthetic `ref_` bind
-
-- On Stars `successful_payment` / star transaction with `AffiliateInfo`, map Telegram affiliate identity → YORZA user and set `referrerId` if empty.
-- **Pros:** Could restore milestones for StarRef-attributed payers.  
-- **Cons:** AffiliateInfo may identify channel/bot peers, not always a YORZA user; binding **after** payment breaks “signup-only” invariants; velocity bypass risk; high engineering complexity; easy to get wrong on cutover.
-
-#### Trade-off summary
-
-| Option | Creator UX | YP milestones | Velocity caps | Double-pay risk | Eng cost |
-| --- | --- | --- | --- | --- | --- |
-| 1 StarRef-only | Simple money | Weak / gone | Weak for invites | Low if TON off | Low |
-| 2 Dual rails | Two links | Kept on `ref_` | Kept on `ref_` | Low if TON off | Low–med |
-| 3 Composite | Best if possible | Kept | Kept | Low if TON off | Med + spike risk |
-| 4 Observe→bind | One money link | Maybe | Bypass risk | Med | High |
-
-**Evaluation recommendation:** ship cutover plan assuming **Option 2**, spike **Option 3** in parallel; do not bet the launch on Option 3 or 4 without a passing live test. Owner must pick before Invite UI rewrite.
+1. **StarRef-only money** — sunset `ref_` share CTA; YP weak/gone.  
+2. **Dual rails** (recommended default) — StarRef=Stars, `ref_`=YP+velocity; two CTAs.  
+3. **Composite** — one link does both; unproven; spike required.  
+4. **Observe→bind** — high eng risk; not launch default.
 
 ---
 
 ## 3. Economics Comparison
 
-### 3.1 Current model (verified in code)
+### 3.1 Current model **[CODE]**
 
-| Item | Value | Source |
-| --- | --- | --- |
-| Subscription | **100 Stars / 30 days** | `subscriptionPerk.js` (`STARS_SUBSCRIPTION_AMOUNT`) |
-| Affiliate share | **50% of first month** → `floor(100/2) = 50` Stars | `starsPaymentService.applyFirstMonthReferralShare` |
-| Renewals | **0%** (`referrerShareStars: 0`, `NONE`) | `starsPaymentService.js` renewal branch |
-| Payout asset | Manual **TON** from operator treasury | `adminReferralPayoutService.js`, Invite / Terms copy |
-| Wallet gate | Referrer must have `walletVerified` + `walletAddress` at confirm time or share stays `NONE` (first-month slot still consumed via `tonFirstCommissionConsumed`) | `starsPaymentService.js` |
-| Hold | ~**21 days** Fragment clearance (UI label; settle API does not block early) | `FRAGMENT_HOLD_MS` |
-
-### 3.2 Valuation assumptions **[MODELED — not market quotes]**
-
-| Use of Stars | Assumed USD / Star |
+| Item | Value |
 | --- | --- |
-| Cash-out (Fragment-like) | **$0.013** |
-| Telegram Ads reinvestment | **$0.02** |
+| Subscription | **100 Stars / 30 days** |
+| Affiliate share | **50% first month** → 50 Stars → manual TON |
+| Renewals | **0%** |
+| Wallet gate | `walletVerified` + address or share `NONE` (slot still consumed) |
+| Hold | ~21d Fragment (UI only) |
 
-### 3.3 Retention curve **[MODELED — not measured from YORZA production]**
+### 3.2 Valuation assumptions **[MODELED]**
 
-Assumes monthly charges while retained, and that the first purchase falls inside the StarRef window (first-start gap already discussed — this table is **conditional on successful StarRef attribution**).
+| Use | USD / Star |
+| --- | --- |
+| Cash-out | **$0.013** |
+| Ads reinvestment | **$0.02** |
 
-| Month since first payment | Still paying | Cumulative expected payments |
+### 3.3 Retention curve **[MODELED]**
+
+| Month since **first payment** | Still paying | Cumulative expected payments |
 | --- | ---: | ---: |
 | 1 | 100% | 1.00 |
 | 2 | 70% | 1.70 |
 | 3 | 55% | 2.25 |
-| 4 | 45% | 2.70 |
-| 5 | 40% | 3.10 |
-| 6 | 35% | 3.45 |
+| 4–6 | 45 / 40 / 35% | → **3.45** by M6 |
 
-### 3.4 Affiliate earnings per referred converting subscriber
+**Join vs first payment (critical):** StarRef `duration_months` runs from **join / first start** (§2), while this EV table counts from **first payment**. Trial lag + manual re-buy means some M2–M3 charges fall **outside** the window. Treat **45★ @ 20%×3** as an **upper bound**, not expected value under manual renew.
 
-**Formula (native):**  
-`expected_affiliate_Stars = commission_rate × 100 × Σ retention_m` for months `m = 1 .. min(horizon, duration)`.
+### 3.4 Headline affiliate Stars (upper bound if pay starts immediately after join)
 
-**Current model:** always **50** Stars total (first month only), if wallet verified at confirm.
+| Model | M1 | M3 | M6 |
+| --- | ---: | ---: | ---: |
+| Current 50% M1→TON (if wallet OK) | 50 | 50 | 50 |
+| Native 15%×1 | 15 | 15 | 15 |
+| Native 20%×1 | 20 | 20 | 20 |
+| Native **20%×3** | 20 | **≤45** | **≤45** |
+| Native 15%×3 | 15 | ≤33.75 | ≤33.75 |
 
-USD shown as `cash-out @ $0.013` / `Ads @ $0.02`.
+USD @ $0.013 / $0.02: 45★ → **$0.59 / $0.90**; 50★ → **$0.65 / $1.00**.
 
-| Model | M1 Stars | M1 USD | M3 Stars | M3 USD | M6 Stars | M6 USD |
-| --- | ---: | --- | ---: | --- | ---: | --- |
-| **Current (50% first month → TON)** | **50** | $0.65 / $1.00 | **50** | $0.65 / $1.00 | **50** | $0.65 / $1.00 |
-| Native **15% × 1 mo** | 15 | $0.20 / $0.30 | 15 | $0.20 / $0.30 | 15 | $0.20 / $0.30 |
-| Native **15% × 3 mo** | 15 | $0.20 / $0.30 | 33.75 | $0.44 / $0.68 | 33.75 | $0.44 / $0.68 |
-| Native **15% × 6 mo** | 15 | $0.20 / $0.30 | 33.75 | $0.44 / $0.68 | 51.75 | $0.67 / $1.04 |
-| Native **20% × 1 mo** | 20 | $0.26 / $0.40 | 20 | $0.26 / $0.40 | 20 | $0.26 / $0.40 |
-| Native **20% × 3 mo** | 20 | $0.26 / $0.40 | **45** | $0.59 / $0.90 | **45** | $0.59 / $0.90 |
-| Native **20% × 6 mo** | 20 | $0.26 / $0.40 | 45 | $0.59 / $0.90 | 69 | $0.90 / $1.38 |
-| Native **25% × 1 mo** | 25 | $0.33 / $0.50 | 25 | $0.33 / $0.50 | 25 | $0.33 / $0.50 |
-| Native **25% × 3 mo** | 25 | $0.33 / $0.50 | 56.25 | $0.73 / $1.13 | 56.25 | $0.73 / $1.13 |
-| Native **25% × 6 mo** | 25 | $0.33 / $0.50 | 56.25 | $0.73 / $1.13 | 86.25 | $1.12 / $1.73 |
-| Native **30% × 1 mo** | 30 | $0.39 / $0.60 | 30 | $0.39 / $0.60 | 30 | $0.39 / $0.60 |
-| Native **30% × 3 mo** | 30 | $0.39 / $0.60 | 67.5 | $0.88 / $1.35 | 67.5 | $0.88 / $1.35 |
-| Native **30% × 6 mo** | 30 | $0.39 / $0.60 | 67.5 | $0.88 / $1.35 | 103.5 | $1.35 / $2.07 |
+### 3.5 Apples-to-apples EV adjustments **[MODELED]**
 
-### 3.5 Operator net Stars (per attributed referred converter)
-
-| Model | Operator expected Stars by M1 / M3 / M6 |
-| --- | --- |
-| Current | **50 / 175 / 295** (50 kept on first + 100% of modeled later renewals) |
-| Native 15% × 1 | **85 / 210 / 330** |
-| Native 20% × 1 | **80 / 205 / 325** |
-| Native 15% × 3 | **85 / 191.25 / 311.25** |
-| Native 20% × 3 | **80 / 180 / 300** |
-| Native 25% × 6 | **75 / 168.75 / 258.75** |
-| Native 30% × 6 | **70 / 157.5 / 241.5** |
-
-**Steady-state insight:** today’s mature renewing base is **nearly commission-free**. Native duration keeps taxing referred renewals for 1–3+ months — the real long-run cost driver, especially once `FEATURE_STARS_AUTO_RENEW` is enabled.
-
-### 3.6 Impact on ~356 renewing-subscribers / month revenue target **[MODELED]**
-
-Gross Stars if all organic: `356 × 100 = 35,600 Stars/month`  
-USD: `× $0.013 ≈ $463` cash-out-eq / `× $0.02 ≈ $712` Ads-eq.
-
-Let `r` = commission rate, `f` = fraction of that month’s renewing charges still inside a StarRef window.  
-Operator net ≈ `35600 × (1 − f × r)`.
-
-#### A) Hold volume at 356 — net Stars
-
-| Mix | 15% | 20% | 25% | 30% |
-| --- | --- | --- | --- | --- |
-| **All organic** `f=0` | 35,600 | same | same | same |
-| **25% in-window** | 34,265 | 33,820 | 33,375 | 32,930 |
-| **50% in-window** | 32,930 | 32,040 | 31,150 | 30,260 |
-| **100% in-window** | 30,260 | 28,480 | 26,700 | 24,920 |
-
-#### B) Renewing N needed for 35,600 **net** if `f=1`
-
-| Rate | Required N | vs 356 |
-| ---: | ---: | ---: |
-| 15% | **419** | +63 |
-| 20% | **445** | +89 |
-| 25% | **475** | +119 |
-| 30% | **509** | +153 |
-
-#### C) Duration’s effect on steady-state `f` **[MODELED]**
-
-Approximate share of renewals still in-window if every new referred sub is StarRef-attributed and cohorts age out:
-
-| Duration | Rough steady-state `f` if referred_fraction of new subs = `g`, churn ~monthly | Notes |
+| Adjustment | Current TON path | Native StarRef |
 | --- | --- | --- |
-| 1 month | ≈ `g × (new referred first-month / all renewals)` — often **small** | Only first charge taxed |
-| 3 months | ≈ larger — on the order of **~2–3×** the 1-month `f` for the same `g` | Renewals M2–M3 taxed |
-| 6 months | still larger | Avoid at launch |
+| Realization probability | **`p(wallet)`** — share of first confirms where referrer is verified | **`p(attr)`** — share of converting referred users whose **first start** was StarRef |
+| Adjusted EV | `50 × p(wallet)` | `(rate × 100 × Σret_in_window) × p(attr)` × lag_factor |
 
-Exact `f` needs production cohort math; use the table directionally when comparing 15%×1 vs 20%×3.
+Illustrative (not measured):
+
+| Scenario | Current EV | Native 20%×3 upper | Native adj. if `p(attr)=0.7`, lag 0.85 |
+| --- | ---: | ---: | ---: |
+| `p(wallet)=0.9` | 45★ | ≤45★ | ≤**26.8★** |
+| `p(wallet)=0.7` | 35★ | ≤45★ | ≤26.8★ |
+| `p(wallet)=0.5` | 25★ | ≤45★ | ≤26.8★ |
+
+Native can beat a wallet-gated 50★ promise **in theory** for well-attributed creator traffic, and lose for warm/`ref_`-only funnels.
+
+#### CAC / incrementality break-even **[MODELED]**
+
+Extra monthly commission cost ≈ `35600 × f × r` Stars.  
+Break-even if incremental referred converters (and their retained renewals) produce **≥ that cost** in net operator Stars after commission.
+
+Example at **20%×3**, balanced `f≈0.40`: cost ≈ **2,848★/mo** (~$37 @ $0.013).  
+At ~80★ net per attributed converter by M3 (operator keeps ~180 of 225 gross expected — §3.5 old table), need on the order of **~16 incremental M3-attributed converters/mo** to cover that load — rough; use for direction only. If StarRef mostly re-labels traffic that would have converted on `ref_` anyway, incrementality ≈ 0 and the cost is pure margin giveaway.
+
+### 3.6 Impact on ~356 renewing-subscribers / month **[MODELED — corrected bounds]**
+
+Gross organic benchmark: `356 × 100 = 35,600` Stars/mo.
+
+#### Steady-state `f` caps (why `f=1` is not a planning case)
+
+Using §3.3 weights (lifetime proxy **L = 3.45** payment-months in the 6-mo window):
+
+| Duration | In-window weight W | Max `f` if **every** new sub is StarRef-referred (`g=1`) |
+| --- | ---: | ---: |
+| **×1** | W = 1.00 | **f ≤ W/L ≈ 29%** |
+| **×3** | W = 2.25 | **f ≤ W/L ≈ 65%** |
+
+So required-N tables that assume **`f=1` are mathematically unreachable** in steady state for ×1 (and extreme for ×3). They are removed as planning targets.
+
+Relation: `f ≈ g × (W/L)`.  
+A “balanced” **`f=0.40` at ×3** implies `g ≈ 0.40 / 0.65 ≈ 61%` of **new** subs are StarRef-referred — creator-heavy, not mild mix. Label it that way.
+
+#### A) Net Stars at N=356 — audited cells (`net = round(35600 × (1 − f × r))`)
+
+| Mix | Meaning | 15% | 20% |
+| --- | --- | ---: | ---: |
+| Organic | `f=0` | 35,600 | 35,600 |
+| Mild ×1 | `f=0.10` (≈ `g≈34%` at ×1) | **35,066** | **34,888** |
+| Upper ×1 | `f=0.29` (`g=1`) | **34,051** | **33,535** |
+| Balanced-heavy ×3 | `f=0.40` (≈ `g≈61%`) | **33,464** | **32,752** |
+| Upper ×3 | `f=0.65` (`g=1`) | **32,129** | **30,972** |
+
+*(Legacy incorrect cell: `f=0.20` @ 20% is **34,176**, not 34,240.)*
+
+#### B) Gross renewing N to hold **35,600 net** at reachable `f` caps
+
+| Program | `f` used | Required N | vs 356 |
+| --- | ---: | ---: | ---: |
+| 15%×1 at `f=0.29` | 0.29 | **~372** | +16 |
+| 20%×1 at `f=0.29` | 0.29 | **~378** | +22 |
+| 20%×3 at `f=0.40` | 0.40 | **~387** | +31 |
+| 20%×3 at `f=0.65` | 0.65 | **~409** | +53 |
 
 ---
 
-### 3.7 Owner lean: **20% × 3 months** vs **15% × 1 month** (and step-up paths)
+### 3.7 Owner lean: **20% × 3 months** vs **15% × 1** / **20% × 1**
 
-#### Side-by-side (same modeled retention)
+#### 3.7.1 Does raising duration later help early creators?
 
-| Metric | **15% × 1 mo** | **20% × 1 mo** | **20% × 3 mo** (owner lean) | Current 50% M1→TON |
+**Planning assumption — prospective-only [BEST READING]:**
+
+- ToS/termination language freezes an **“originally established commission period”** per referred user from join.
+- `connectedBotStarRef` stores `duration_months` on the affiliation object.
+- Docs allow **prolonging** the program’s period, but **do not state** that already-imported users’ windows are retroactively extended.
+
+**Conclusion for YORZA:** treat a later raise of `duration_months` as applying to **new imports** (and possibly new affiliate connections), **not** as a gift to early creators’ existing referred cohorts. Therefore **20%×1 → later ×3 does not repair early-creator EV**. If the launch story needs “earn for 3 months,” **lock ×3 on day one**.
+
+*(If a live test later proves retroactive extension, revisit — do not bet the launch on it.)*
+
+#### Side-by-side (upper-bound EVs; then adjusted)
+
+| Metric | 15%×1 | 20%×1 | **20%×3 (owner)** | Current 50★ |
 | --- | ---: | ---: | ---: | ---: |
-| Affiliate Stars by M1 | 15 | 20 | 20 | **50** |
-| Affiliate Stars by M3 | 15 | 20 | **45** | 50 |
-| Affiliate Stars by M6 | 15 | 20 | **45** | 50 |
-| Affiliate USD M3 @ $0.013 / $0.02 | $0.20 / $0.30 | $0.26 / $0.40 | **$0.59 / $0.90** | $0.65 / $1.00 |
-| Operator Stars by M3 (per attributed ref) | 210 | 205 | **180** | 175 |
-| Raise-only floor locked | 15% / 1 mo | 20% / 1 mo | **20% / 3 mo** | N/A (YORZA-controlled) |
-| Can raise rate later without terminate? | Yes | Yes | Yes | Yes (app-side) |
-| Can **shorten** duration later without terminate? | N/A (already 1) | N/A (already 1) | **No** | Yes |
-| Can **lower** rate later without terminate? | **No** | **No** | **No** | Yes |
+| Upper-bound affiliate Stars by M3 | 15 | 20 | **≤45** | 50 × `p(wallet)` |
+| Month-1 vs today’s promise | −70% | **−60%** | **−60%** M1; M3 can approach parity | baseline |
+| Raise duration later helps early creators? | N/A | **Likely no** | Already locked | N/A |
+| Steady-state `f` cap (`g=1`) | ~29% | ~29% | **~65%** | renewals untaxed |
+| Net @356, mild/upper | 35,066 / 34,051 | 34,888 / 33,535 | **32,752** (`f=0.40`) / **30,972** (`f=0.65`) | ~35,600 on mature renewals |
 
-#### Impact on ~356 renewing target
+#### Optionality premium of ×1 vs locking ×3
 
-Assume a mid-growth mix where referred-in-window share `f` differs by duration:
+Same creator mix that produces **`f=0.40` at ×3** (`g≈61%`) implies **`f≈0.18` at ×1**:
 
-| Scenario | Assumed `f` | Net Stars @ 15% | Net Stars @ 20% | Gap vs 35,600 |
-| --- | ---: | ---: | ---: | --- |
-| Organic-heavy, 1-mo window | 0.10 | 35,060 | 34,880 | −540 / −720 |
-| Balanced, 1-mo window | 0.20 | 34,520 | 34,240 | −1,080 / −1,360 |
-| Balanced, 3-mo window | **0.40** | 33,440 | **32,768** | −2,160 / **−2,832** |
-| Creator-heavy, 3-mo window | **0.60** | 32,360 | **31,328** | −3,240 / **−4,272** |
+| | Stars cost / mo @ 20% | USD @ $0.013 |
+| --- | ---: | ---: |
+| ×1 (`f≈0.178`) | ~1,260 | ~$16 |
+| ×3 (`f=0.40`) | 2,848 | ~$37 |
+| **Premium to lock ×3** | **~1,590** | **~$21** |
 
-**Read:** moving from 15%×1 (`f≈0.2`) to 20%×3 (`f≈0.4`) is not “+5 points of rate” — it is roughly **~2× the in-window mass × higher rate**. On a 356 base that is ~**1.8k–2.8k Stars/month** extra affiliate cost in the balanced case (**~$23–$36** @ $0.013, or **~$36–$56** @ $0.02) — small in absolute USD at current Star assumptions, but **structurally permanent** until terminate-and-recreate.
+Owner ballpark ~**1,780★ (~$23)** corresponds to a ~**0.25** `f` delta at 20% (`35600×0.2×0.25=1,780`) — same order. **Preserved optionality is small in absolute USD** vs launching with a −60% Month-1 creator cut and a step path that **doesn’t help early affiliates**.
 
-#### Manual renew vs auto-renew
+#### Manual vs auto-renew
 
-| Mode | `FEATURE_STARS_AUTO_RENEW` today | Effect on 20% × 3 |
-| --- | --- | --- |
-| **Manual** (default **false** **[CODE]**) | User must re-buy | Many referred users may **not** produce M2–M3 charges → realized affiliate EV **below** the 45★ model; operator margin better than table |
-| **Auto-renew on** | Telegram charges every 30d until cancel | Model’s 45★ EV becomes **much more likely**; 3-month window **fully loads** renewals; margin pressure rises |
-
-**Honest implication:** locking **20% × 3** before auto-renew is on is a milder commitment than locking it **after** auto-renew is on. If the owner plans to enable auto-renew soon, treat 20%×3 as a **renewal tax decision**, not just a first-month marketing decision.
-
-#### Creator / affiliate motivation
-
-| Audience | 15% × 1 | 20% × 1 | 20% × 3 |
-| --- | --- | --- | --- |
-| vs today’s “50 Stars first month” promise | **Severe cut** (−70% M1) | Still −60% M1 | M1 still −60%, but **M3 EV ≈ 45 ≈ near parity** |
-| Channel / marketplace listing competitiveness | Weak | OK if duration story is “we’ll extend” | **Strong** without promising future raises |
-| Wallet friction removed | Helps all native options equally | same | same |
-
-Creators who produce **retained** subscribers prefer **20% × 3**. Creators who only drive one-off trials prefer higher **rate** more than duration — but Telegram’s raise-only rule means starting high on rate is the riskier lock.
-
-#### Step-up paths (recommended decision tree)
-
-```text
-Need creators to join this week with a 3-month story?
-  YES → lock 20% × 3 months (owner lean). Accept raise-only floor.
-  NO  → start 20% × 1 month.
-         After 1–2 cycles of refund + attribution data:
-           if creator recruitment weak → RAISE duration to 3 (allowed).
-           if refund abuse high → keep duration at 1; optionally RAISE rate only if needed.
-         Avoid starting 15% × 1 unless margin panic: it undercuts Invite conversion vs current 50★ brand.
-```
-
-#### Final call on the lean
-
-| Choice | When it is right |
+| | Effect on 20%×3 |
 | --- | --- |
-| **Start 20% × 3 months** (owner lean) | Creator/channel launch is the bottleneck **now**; auto-renew not imminent **or** owner accepts renewal tax; willing to terminate-and-recreate if wrong |
-| **Start 20% × 1 month** (doc recommendation) | Want near-competitive rate without locking renewal tax; plan to raise duration once data is clean |
-| **Start 15% × 1 month** | Only if operator margin is existential and creators will tolerate a sharp cut from 50★ |
+| Manual (flag default **false** **[CODE]**) | Realized EV often **≪ 45★**; renewal tax softer |
+| Auto-renew within 1–2 cycles | 45★ upper bound becomes plausible; **×3 fully loads** — prefer start **20%×1** until refund/retention seen |
 
-**Recommendation:** Prefer **20% × 1 month → raise to 3 months** over jumping straight to **20% × 3**, unless the owner explicitly prioritizes creator acquisition speed over optionality. If the owner’s lean is firm for go-to-market messaging (“earn for 3 months”), **20% × 3 is acceptable** — the absolute Star cost at $0.013 is still modest vs eliminating TON treasury ops and VARA-facing payout surface — but document the renewal-tax + raise-only irreversibility in Terms and ops runbooks.
+#### Final call
+
+| Choice | When |
+| --- | --- |
+| **Start 20% × 3 months** | **Default / owner lean / this doc’s recommendation** — creator story matters; auto-renew not imminent; ~$21–37/mo commission load acceptable |
+| **Start 20% × 1 month** | `FEATURE_STARS_AUTO_RENEW` enabling within **1–2 cycles** |
+| **Start 15% × 1 month** | Only if margin is existential |
 
 ---
 
 ## 4. Code Impact Inventory (exact paths on `main`)
 
-> There is **no** model named `ReferralPayout`. Live Stars→TON shares live on **`Payment`** (`referrerShareStars`, `referrerShareStatus`, `settlementTxHash`, `settledAt`). Legacy testnet uses `ReferralTonPayout` (out of scope for Stars drain except note below).
+> Live Stars→TON shares live on **`Payment`** (`referrerShareStars`, `referrerShareStatus`, `settlementTxHash`, `settledAt`). No model named `ReferralPayout`. Legacy testnet: `ReferralTonPayout`.
 
-### 4.1 What gets deleted / retired (if owner approves native cutover)
+### 4.1 What gets retired vs retained (partial-file precision)
 
-#### Manual Stars→TON settlement plumbing
+Do **not** delete whole files that still serve non-referral purposes. Retire **symbols / routes / UI sections** as follows.
 
-| Path | Role |
-| --- | --- |
-| `backend/src/services/adminReferralPayoutService.js` | List/settle Stars referral TON payouts; 21-day hold helpers |
-| `backend/src/controllers/adminPanelController.js` | `adminListReferralPayouts`, `adminSettleReferralPayout` |
-| `backend/src/routes/adminPanelRoutes.js` | `GET /api/admin-panel/referral-payouts`, `POST /api/admin-panel/referral-payouts/:paymentId/settle` |
-| `backend/tests/adminReferralPayouts.test.js` | Admin settle tests |
+#### Backend — retire (referral TON money rail)
 
-#### Public treasury / verified payouts feed
+| Path | Retire exactly | Retain |
+| --- | --- | --- |
+| `backend/src/services/starsPaymentService.js` | `applyFirstMonthReferralShare` and its call from first-confirm path when native flag on | Invoice create, `confirmStarsPayment`, entitlement, renewals |
+| `backend/src/services/adminReferralPayoutService.js` | After drain complete: entire settle/list helpers **or** gate behind `FEATURE_LEGACY_TON_REFERRAL_SETTLE` then delete | Nothing long-term |
+| `backend/src/controllers/adminPanelController.js` | `adminListReferralPayouts`, `adminSettleReferralPayout` | Login, refunds, boss, season, me, credentials |
+| `backend/src/routes/adminPanelRoutes.js` | `GET /referral-payouts`, `POST /referral-payouts/:paymentId/settle` | All other admin routes |
+| `backend/src/services/publicAffiliateTrustService.js` | Settled-payout list + treasury payload fields used only for referral trust | Keep file only if other public config remains; else delete after `/config` simplified |
+| `backend/src/routes/publicRoutes.js` | `/settled-referral-payouts`, `/affiliate-trust` (or strip payout fields) | `/config` if still needed for non-treasury public config |
+| `backend/src/services/starsRefundService.js` | PENDING-void branch becomes legacy-only | Refund entitlement clamp, Telegram `refundStarPayment` |
+| `backend/tests/adminReferralPayouts.test.js` | Delete after settle retired | — |
+| `backend/tests/publicAffiliateTrust.test.js` | Delete or rewrite for remaining public config | — |
 
-| Path | Role |
-| --- | --- |
-| `backend/src/services/publicAffiliateTrustService.js` | Masked settled feed + treasury address |
-| `backend/src/routes/publicRoutes.js` | `GET /api/public/config`, `/settled-referral-payouts`, `/affiliate-trust` |
-| `backend/tests/publicAffiliateTrust.test.js` | Public feed tests |
+#### ton_proof — **do not blanket-delete**
 
-#### First-month Stars→TON share grant
+| Path | Retire | Retain |
+| --- | --- | --- |
+| `tonProofService.js` / controller / routes / `TonProofNonce` | Referral-payout **UX requirement** and Invite copy that demands wallet for Stars share | Modules themselves while testnet TON router / `requireVerifiedWallet` still exists (`tonPaymentService.js`) |
 
-| Path | Role |
-| --- | --- |
-| `backend/src/services/starsPaymentService.js` | `applyFirstMonthReferralShare` — retire behind flag |
-| `backend/src/models/Payment.js` | Share fields remain for history; stop new `PENDING` |
-| `backend/src/services/starsRefundService.js` | PENDING-void becomes legacy-only |
+#### Frontend — section-level
 
-#### Frontend / copy
+| Path | Retire | Retain |
+| --- | --- | --- |
+| `AdminPanelPage.tsx` | **`payouts` tab** settle UI (after drain) | Refunds, boss, auth, other tabs |
+| `InviteFriendsScreen.tsx` | 50★/Fragment/treasury/verified-feed blocks; wallet-required-for-share copy | Share UX, referral list, YP milestone copy |
+| `ConnectWalletScreen.tsx` | Copy that wallet is required to earn referral Stars | Screen if TON testnet / other wallet features remain |
+| `ProfileScreen.tsx` | Referral TON earnings / wallet-missing-for-share warnings | Profile, subscription, YP |
+| `MarketingHomePage.tsx` | 21-day TON settle marketing lines | Rest of marketing |
+| `LegalPage.tsx` | TON referral + treasury paragraphs | Rewrite Terms/Privacy; keep page |
+| `api.ts` | `getAffiliateTrust` payout helpers; admin settle client | Other API methods |
+| `config/ton.ts` | Public treasury helpers when feed gone | Other TON config still used by Connect/testnet |
 
-| Path | Role |
-| --- | --- |
-| `src/pages/AdminPanelPage.tsx` | `payouts` tab |
-| `src/screens/InviteFriendsScreen.tsx` | 50★ / Fragment / verified feed / wallet warnings |
-| `src/screens/ConnectWalletScreen.tsx` | Referral payout wallet UX |
-| `src/screens/ProfileScreen.tsx` | Wallet / earnings referral copy |
-| `src/pages/MarketingHomePage.tsx` | 21-day TON settle marketing |
-| `src/pages/LegalPage.tsx` | Terms/Privacy referral + treasury |
-| `src/services/api.ts` | affiliate-trust + admin payout clients |
-| `src/config/ton.ts` | Public treasury helpers |
+#### Env / docs copy
 
-#### ton_proof (referral purpose)
-
-| Path | Role |
-| --- | --- |
-| `backend/src/services/tonProofService.js` | Challenge + verify |
-| `backend/src/controllers/tonProofController.js` | HTTP |
-| `backend/src/routes/tonProofRoutes.js` | `/api/ton-proof/*` |
-| `backend/src/models/TonProofNonce.js` | Nonce store |
-
-Keep ton_proof modules only if testnet TON router tooling remains (`tonPaymentService.js`).
+Retire referral use of `PUBLIC_TON_TREASURY_ADDRESS`, `YORZA_PUBLIC_TREASURY_ADDRESS`, `VITE_PUBLIC_TON_TREASURY_ADDRESS` when feed removed; update README / MVP_STATUS / UX_UI referral paragraphs.
 
 ### 4.2 What stays
 
-| Capability | Paths / constants |
-| --- | --- |
-| Signup attribution `ref_CODE` (if Option 2/3) | `referralService.js`, `telegramAuth.normalizeReferralCode`, `User.referralCode`, bot `/start ref_` |
-| Velocity caps **3/hr, 10/day** | `featureFlags.referralVelocityLimits`, `FEATURE_REFERRAL_VELOCITY_LIMIT` |
-| Active-invitee YP milestones **1/5/10 → 500/1,500/3,000 YP** | `referralMilestones.js`, `referralMilestoneService.js`, `FEATURE_REFERRAL_MILESTONES` |
-| Closed-loop YP | `pointsService.awardPoints`, Terms, `PointTransaction` |
-| Stars 100★ / 30d + perks | `subscriptionPerk.js`, `starsPaymentService.js` |
-| Auto-renew flag + entitlement math | `FEATURE_STARS_AUTO_RENEW` (default **false**) |
-| Admin Stars refunds + entitlement clamp | `FEATURE_STARS_REFUND`, `starsRefundService.js` |
+Signup `ref_` (if Option 2/3), velocity 3/hr 10/day, YP milestones 500/1,500/3,000 via `awardPoints`, closed-loop YP, Stars 100★/30d, `FEATURE_STARS_AUTO_RENEW`, refund clamp, leaderboard referrals.
 
 ---
 
-### 4.3 Cutover zero-pay & rollback double-pay invariants
+### 4.3 Cutover ordering, grandfathering, and pay invariants
 
-These invariants are **required** for any later implementation PR. They are specification, not shipped code.
+#### Timing facts **[CODE]**
 
-#### State vocabulary (extend conceptually)
+- **`Payment.confirmedAt`**: set when YORZA handles Telegram `successful_payment` — **webhook/confirm time**, not the user’s tap time in Telegram UI and not StarRef import time.
+- **StarRef attribution** is **not known server-side at confirm** today (no StarRef fields in repo). `AffiliateInfo` may appear on later star-transaction fetches — **observation**, not a synchronous stamp inside `confirmStarsPayment`.
+- Therefore **`affiliateRail=STARREF` must not be required at confirm time.** Use:
+  - **`CUTOVER_AT`** + “native flag on ⇒ never create PENDING,” and
+  - optional **async** `starrefCommissionObserved` when/if Bot API books are polled.
 
-| Tag / field | Meaning |
-| --- | --- |
-| `Payment.referrerShareStatus` | Existing: `NONE \| PENDING \| SETTLED \| VOIDED` **[CODE]** |
-| `Payment.telegramPaymentChargeId` | Idempotent Stars charge id **[CODE]** |
-| `User.tonFirstCommissionConsumed` | First-month TON-share slot consumed **[CODE]** |
-| **`CUTOVER_AT`** (ops timestamp) | Instant native program went live **and** app stopped creating new `PENDING` |
-| **`Payment.affiliateRail`** (proposed) | `TON_MANUAL \| STARREF \| NONE` — stamp at confirm time |
-| **`Payment.starrefCommissionObserved`** (proposed) | true if Bot API / books show `AffiliateInfo` commission for this charge |
-| **`FEATURE_NATIVE_STARS_AFFILIATE`** | When true: never call `applyFirstMonthReferralShare` |
-| **`FEATURE_LEGACY_TON_REFERRAL_SETTLE`** | When true: admin may still settle historical `PENDING` only |
+#### Z2 — Correct cutover order (replaces drain-before-freeze)
 
-#### A) Zero-pay invariant (no eligible referrer unpaid across the boundary)
+**Why old order fails**
 
-An **eligible** conversion is one that, under the **active** program rules at confirm time, should pay either TON share or StarRef commission.
+1. Draining PENDING **before** freezing new PENDING **never reaches count 0** while production confirms still call `applyFirstMonthReferralShare`.
+2. Window “TON off + StarRef not live + Invite still shares `ref_` promising 50★” creates **messaging zero-pay** and permanently burns first-start slots that can never become StarRef-attributed.
+3. Under **Option 2**, StarRef-before-flag does **not** double-pay (disjoint rails). Double-pay is Option **3/4**.
 
-**Invariant Z1 — single rail per charge**
+**Required order**
 
 ```text
-For each CONFIRMED STARS_SUBSCRIPTION Payment P with chargeId C:
-  exactly one of:
-    (1) affiliateRail = TON_MANUAL  ∧  referrerShareStatus ∈ {PENDING, SETTLED, VOIDED}
-    (2) affiliateRail = STARREF     ∧  referrerShareStatus = NONE  ∧  referrerShareStars = 0
-    (3) affiliateRail = NONE        ∧  referrerShareStatus = NONE  ∧  (no StarRef attribution)
-  never (1) and (2) together.
+T0  Deploy code: FEATURE_NATIVE_STARS_AFFILIATE=false
+    FEATURE_LEGACY_TON_REFERRAL_SETTLE=true
+    (drain tooling ready; Invite still old copy)
+
+T1  Enable Telegram StarRef program in client UI at approved % / duration
+    (Option 2: safe w.r.t. double-pay; do not yet switch primary Invite CTA)
+
+T2  Atomic CUTOVER_AT moment (single release / ops switch):
+      - FEATURE_NATIVE_STARS_AFFILIATE=true   // freeze NEW Pending
+      - Flip Invite CTA + Terms/Privacy to StarRef money rules
+      - Snapshot pre-cutover PENDING set: confirmedAt < CUTOVER_AT
+        (or status PENDING at T2 — freeze set membership by paymentId list)
+
+T3  Drain the T2 snapshot only (legacy settle remains on)
+      - New confirms after T2 must not enter the snapshot
+      - Goal: snapshot count → 0 (live PENDING count may briefly include
+        only snapshot rows; never wait for “global 0” before T2)
+
+T4  After snapshot empty: retire payouts tab / public feed / settle routes
 ```
 
-**Invariant Z2 — freeze-before-enable ordering**
+#### G — Grandfathering policy (named explicitly — not a zero-pay “invariant”)
+
+**Cohort G1 — promised 50★, unpaid by rail change**
+
+Definition:
 
 ```text
-T0: Deploy code with FEATURE_NATIVE_STARS_AFFILIATE=false, FEATURE_LEGACY_TON_REFERRAL_SETTLE=true
-T1: Drain all PENDING → SETTLED or VOIDED (Section 4.4)
-T2: Set FEATURE_NATIVE_STARS_AFFILIATE=true   // stops new PENDING
-T3: Record CUTOVER_AT = now()
-T4: Enable Telegram StarRef program in client UI at chosen % / duration
-T5: Only after T4, change Invite CTA to StarRef (or dual CTA per Option 2/3)
+User U has referrerId set via ref_ BEFORE CUTOVER_AT
+AND U’s first CONFIRMED STARS_SUBSCRIPTION has confirmedAt ≥ CUTOVER_AT
+AND native flag prevented PENDING
+AND U was not StarRef-attributed at first start
+→ Referrer R receives $0 Stars commission and $0 TON share for that first pay
+   while pre-cutover marketing/Terms promised 50★ (wallet-gated).
 ```
 
-Violating order (**T4 before T2**) risks double-pay. Violating (**T5 before T4**) risks zero-pay on new shares of `ref_` only.
+This is **allowed by “active rules at confirm time”** if we naively say rail=NONE — and that is exactly the problem. It is a **grandfathering policy decision**, not an invariant success.
 
-**Invariant Z3 — boundary charges**
+**Owner choices for G1**
+
+| Policy | Action | Cost |
+| --- | --- | --- |
+| **G1-A Write-off** | Disclose cutover; YP milestones still apply if `ref_` bound; no Stars/TON commute | Support risk; possible goodwill hit |
+| **G1-B Commute** | One-time TON or manual Stars credit ≈ 50 × `p`-style for wallet-ready referrers | Ops cost; keep legacy settle longer |
+| **G1-C Soft delay** | Delay Invite/Terms cutover messaging until G1 backlog estimated small | Slower launch |
+
+**Cohort estimate method [MODELED — run at T2−]**
 
 ```text
-If P.confirmedAt < CUTOVER_AT:
-  must use TON_MANUAL rules (or already terminal SETTLED/VOIDED/NONE)
-  must NOT expect StarRef (Telegram will not retro-attribute)
-
-If P.confirmedAt ≥ CUTOVER_AT:
-  must NOT create PENDING
-  if user was StarRef-attributed: expect Telegram commission (observe via AffiliateInfo when available)
-  if user only has YORZA ref_ and Option 2: YP only — Stars money = 0 by design (disclose in Terms)
+G1_estimate ≈ count Users with
+  referrerId != null
+  AND tonFirstCommissionConsumed == false
+  AND createdAt / referral joinedAt < CUTOVER_AT
+  AND (no CONFIRMED STARS_SUBSCRIPTION yet
+       OR only unconfirmed invoices)
 ```
 
-**Invariant Z4 — wallet-miss grandfather**
+Export before cutover. Owner picks G1-A/B/C with that count in hand.
 
-Users who already have `tonFirstCommissionConsumed=true` with `referrerShareStatus=NONE` (wallet missing at confirm) are **not** owed a commute unless owner explicitly approves goodwill credits. StarRef will not rewrite history.
-
-**Invariant Z5 — Invite CTA consistency**
+#### Z1 — Rail consistency (post-fix; no confirm-time STARREF stamp)
 
 ```text
-After T5: primary share URL must be capable of producing the money rail you promise.
-If money rail = STARREF → primary CTA = StarRef URL (or proven composite).
-If primary CTA remains ref_ only → zero-pay for Stars is a product bug.
+For each CONFIRMED STARS_SUBSCRIPTION Payment P:
+
+  If P in pre-CUTOVER_AT snapshot / confirmedAt < CUTOVER_AT (webhook time):
+      referrerShareStatus ∈ {PENDING, SETTLED, VOIDED, NONE}
+      // NONE includes wallet-miss consumed — see drain dispositions
+      never expect Telegram StarRef for that historical first-month TON design
+
+  If confirmedAt ≥ CUTOVER_AT (webhook time):
+      referrerShareStars == 0 AND referrerShareStatus == NONE
+      // Telegram may pay StarRef out-of-band if first start was StarRef
+      // Optional later: starrefCommissionObserved from books (async)
+
+  Forbidden: PENDING/SETTLED TON share on a charge that also has
+             starrefCommissionObserved == true   // Option 3/4 guard
 ```
 
-#### B) Rollback double-pay invariant
+#### Z3 — Boundary uses webhook time + snapshot IDs
 
-Rolling back `FEATURE_NATIVE_STARS_AFFILIATE` to `false` **must not** recreate TON `PENDING` for charges Telegram already commission-split.
+Do not pretend `confirmedAt` is purchase time. For drain membership, prefer **frozen paymentId list at T2** over living queries that race with webhooks.
 
-**Invariant R1 — charge-level latch**
+#### R — Rollback double-pay
 
 ```text
-applyFirstMonthReferralShare(P) MAY run only if ALL of:
-  FEATURE_NATIVE_STARS_AFFILIATE == false
-  P.affiliateRail != STARREF
-  P.starrefCommissionObserved != true
-  P.referrerShareStatus == NONE
-  P.referrerShareStars == 0
-  user.tonFirstCommissionConsumed == false   // existing gate
-  // AND proposed latch:
-  user.starrefAttributed != true             // if known from first-start bridge
-  P.confirmedAt < CUTOVER_AT                 // hard wall: post-cutover charges never get TON share on rollback
+R1  Post-CUTOVER_AT charges never gain TON PENDING even if native flag flips off
+R2  applyFirstMonthReferralShare blocked if starrefCommissionObserved
+R3  Telegram terminate ≠ permission to mint TON for StarRef-era users
+R4  Idempotent on telegramPaymentChargeId [CODE]
 ```
 
-**Invariant R2 — CUTOVER_AT hard wall (simplest safe rollback)**
+#### State machine (share status)
 
 ```text
-On rollback: restore TON first-month shares ONLY for users whose first Stars confirm
-is still in the future AND who were never StarRef-attributed.
-Any Payment with confirmedAt ≥ CUTOVER_AT is permanently ineligible for TON_MANUAL share,
-even if the feature flag flips back.
-```
-
-This is the **safest** rule: rollback does not “re-open” the manual program for the native era; it only preserves drain tooling for pre-cutover rows.
-
-**Invariant R3 — Telegram terminate ≠ app rollback**
-
-Terminating StarRef (~24h) does not authorize YORZA to mint TON shares for the same referred users’ in-period purchases. Those users may still generate StarRef commission until **their** period ends **[VERIFIED]**. App rollback must still obey R1/R2.
-
-**Invariant R4 — idempotency keys**
-
-```text
-Never settle TON against telegramPaymentChargeId C if starrefCommissionObserved(C)
-Never create PENDING for C if SETTLED/VOIDED already exists for C
-confirmStarsPayment remains idempotent on telegramPaymentChargeId [CODE]
-```
-
-#### Minimal state machine (share status × rail)
-
-```text
-                 confirm (pre-cutover, wallet OK)
-  NONE --------------------------> PENDING --admin settle--> SETTLED
-         \                            \
-          \                            +--admin refund--> VOIDED
-           \
-            +-- confirm (pre-cutover, no wallet) --> NONE (consumed flag set)
-
-  confirm (post-cutover, StarRef attributed):
-  NONE (rail=STARREF, stars=0)  [Telegram pays outside Payment share fields]
-
-  confirm (post-cutover, no StarRef):
-  NONE (rail=NONE)  [YP path may still exist via ref_]
-
-  Rollback cannot move STARREF/NONE(post-cutover) → PENDING.
+Pre-cutover first confirm + wallet OK:  NONE → PENDING → SETTLED
+                                         PENDING → VOIDED (refund execute)
+Pre-cutover + no wallet:               NONE (consumed flag set)
+Post-cutover:                          NONE only (no new PENDING)
+Rollback cannot move post-cutover NONE → PENDING
 ```
 
 ---
 
-### 4.4 Complete `PENDING` drain inventory
+### 4.4 Complete `PENDING` drain inventory + dispositions
 
-Drain target query (canonical):
+#### Canonical live query (incomplete alone — see dispositions)
 
 ```js
 Payment.find({
@@ -633,231 +516,190 @@ Payment.find({
   referrerShareStars: { $gt: 0 },
   referrerShareStatus: 'PENDING'
 })
+// NOTE: does NOT filter refundStatus — refund-requested rows still appear
 ```
 
-Related terminal / audit queries:
+At **T2**, freeze `snapshotIds =` that query’s `_id` list (and optionally re-check `refundStatus`).
 
-```js
-// Settled proof (public feed source)
-{ paymentKind: 'STARS_SUBSCRIPTION', referrerShareStatus: 'SETTLED',
-  settlementTxHash: { $nin: [null, ''] }, referrerShareStars: { $gt: 0 } }
+#### A) Collections / fields
 
-// Voided by refund
-{ paymentKind: 'STARS_SUBSCRIPTION', referrerShareStatus: 'VOIDED' }
+| Collection | Fields |
+| --- | --- |
+| `payments` | `paymentKind`, `status`, `userId`, `referrerId`, `referrerShareStars`, `referrerShareStatus`, `settlementTxHash`, `settledAt`, `confirmedAt`, `telegramPaymentChargeId`, `refundStatus`, `starsAmount`, `isFirstPayment` |
+| `users` | `telegramId`, `walletAddress`, `walletVerified`, `tonFirstCommissionConsumed`, **`tonFirstCommissionLockPaymentId`**, **`tonFirstCommissionLockAt`**, `referrerId` |
+| `referraltonpayouts` | Legacy **testnet TON router** ledger — separate drain if any `PENDING` |
+| `referralrewards` | Legacy YP — leave alone |
 
-// First-month slot consumed without PENDING (wallet miss)
-User.find({ tonFirstCommissionConsumed: true, /* optional join to payments with NONE share */ })
+#### B) Create / mutate / read paths
+
+**Create PENDING:** `starsPaymentService.applyFirstMonthReferralShare` ← `confirmStarsPayment` ← bot `successful_payment`.
+
+**Mutate:** `settleStarsReferralPayout` (→ SETTLED); `starsRefundService` execute (PENDING→VOIDED; SETTLED warns).
+
+**Read:** admin list/settle; `listStarsReferralPayoutsForReferrer`; public settled feed; Invite trust UI; `userController` wallet/share flags.
+
+#### C) HTTP / UI
+
+| Route / UI | Role |
+| --- | --- |
+| `GET/POST .../admin-panel/referral-payouts...` | List + settle |
+| Stars refund admin routes | May VOID PENDING or warn on SETTLED |
+| `GET /api/public/config`, `/settled-referral-payouts`, `/affiliate-trust` | Treasury + SETTLED feed |
+| Admin **payouts** tab; Invite verified feed | Ops + trust UX |
+
+#### D) Explicit dispositions for every missing case
+
+##### D1 — In-flight intents / `tonFirstCommissionLockPaymentId`
+
+| Fact | Disposition |
+| --- | --- |
+| Field lives on `User` for **TON testnet router** first-commission locks (`tonPaymentService.js`) **[CODE]** | **Not** part of Stars `PENDING` share rows |
+| Open Stars invoice (`Payment` not yet CONFIRMED) | Not PENDING yet; after T2, confirm must **not** create PENDING (native flag). No TON share owed |
+| Open TON-router intent with lock set | Out of scope for Stars affiliate cutover; clear/expire locks via existing TON tooling if testnet still used; do not treat as Stars drain |
+
+##### D2 — `PENDING` still inside 21-day hold
+
+| Option | When to use |
+| --- | --- |
+| **Wait out hold** then settle | Default if Fragment/treasury risk matters; hold is policy not code |
+| **Settle early** | Faster drain; **operator absorbs refund risk** if charge later refunds (SETTLED share is not auto-clawed — code only warns) |
+
+Owner picks per treasury risk tolerance. Document choice in ops runbook.
+
+##### D3 — Refund-requested-but-unapproved `PENDING`
+
+Canonical PENDING query **includes** rows with `refundStatus ∈ {REQUESTED, PROCESSING, …}`.
+
+| Disposition | Steps |
+| --- | --- |
+| Prefer | Finish refund decision **before** TON settle: approve → VOID PENDING; or reject → then settle |
+| Forbid | Settling while `refundStatus=REQUESTED/PROCESSING` without owner override |
+| Drain query for “payable now” | Add `refundStatus ∈ {NONE, REJECTED}` filter |
+
+##### D4 — Settled-then-refunded
+
+| Fact | Disposition |
+| --- | --- |
+| Refund execute on SETTLED leaves share SETTLED and logs warning **[CODE]** | TON may already have left treasury |
+| Owner policy | **Write-off** (default) or **reserve/clawback** attempt off-platform; do not silently re-open PENDING |
+| Accounting | Export SETTLED ∩ refund EXECUTED/REFUNDED for reserve schedule |
+
+##### D5 — Wallet-gated `NONE`-but-consumed cohort
+
+```text
+Users with tonFirstCommissionConsumed=true
+AND no Payment with referrerShareStatus ∈ {PENDING, SETTLED}
+  for their referred first Stars charge
+= promised path failed on wallet gate
 ```
 
-#### A) Collection / fields (Mongo)
-
-| Collection | Fields involved in drain |
+| Policy | Notes |
 | --- | --- |
-| **`payments`** (`Payment`) | `paymentKind`, `status`, `userId`, `referrerId`, `referrerShareStars`, `referrerShareStatus`, `settlementTxHash`, `settledAt`, `confirmedAt`, `starsAmount` / `amount`, `telegramPaymentChargeId`, `refundStatus`, `isFirstPayment` |
-| **`users`** (`User`) | `telegramId`, `username`, `walletAddress`, `walletVerified`, `walletVerifiedAt`, `tonFirstCommissionConsumed`, `referrerId`, `referredBy` |
-| **`referraltonpayouts`** (`ReferralTonPayout`) | **Legacy testnet TON router ledger** — separate from Stars `PENDING`; do not confuse in drain counts. Inventory any open `PENDING` there only if testnet ops still matter. |
-| **`referralrewards`** (`ReferralReward`) | Legacy YP first-payment ledger — **not** TON PENDING; leave alone |
+| Count at T2− | Export size vs Terms (“no verified wallet → no payout”) — Terms already disclose this **[CODE]** |
+| Default | **No commute** — Terms-aligned |
+| Exception | Goodwill commute only with explicit owner approval |
 
-Hold helpers (not stored): `fragmentHoldEndsAt = confirmedAt + 21d`, `isCleared21Days` computed in `adminReferralPayoutService.js`.
+##### D6 — G1 grandfather cohort
 
-#### B) Code paths that **create** Stars `PENDING`
+See §4.3 G — separate from PENDING drain; may need commute budget even when PENDING count is 0.
 
-| Path | Function / trigger |
-| --- | --- |
-| `backend/src/services/starsPaymentService.js` → `applyFirstMonthReferralShare` | Sets `referrerShareStars = floor(amount/2)`, `referrerShareStatus = PENDING` when referrer wallet verified |
-| `confirmStarsPayment` (same file) | Calls apply on first confirm (not renewal branch) |
-| `backend/src/bot/telegramBot.js` | `successful_payment` → `confirmStarsPayment` |
+#### E) Drain runbook (aligned to Z2)
 
-Renewal branch **must not** create PENDING today (`referrerShareStars: 0`, `NONE`) **[CODE]**.
-
-#### C) Code paths that **mutate** `PENDING` → other statuses
-
-| Path | Transition |
-| --- | --- |
-| `adminReferralPayoutService.settleStarsReferralPayout` | `PENDING` → `SETTLED` + `settlementTxHash` + `settledAt` |
-| `adminPanelController.adminSettleReferralPayout` | HTTP entry to settle |
-| `starsRefundService` (approve/execute refund path) | `PENDING` → `VOIDED` when refund executes; warns if already `SETTLED` |
-
-#### D) Code paths that **read** PENDING / SETTLED for ops or UX
-
-| Path | Role |
-| --- | --- |
-| `adminReferralPayoutService.listStarsReferralPayouts` | Admin list `PENDING`+`SETTLED` |
-| `adminReferralPayoutService.listStarsReferralPayoutsForReferrer` | Invite payment history |
-| `adminReferralPayoutService.serializeStarsReferralPayout` | Hold labels |
-| `tonPaymentService` (invite history aggregate) | Pulls `listStarsReferralPayoutsForReferrer` |
-| `publicAffiliateTrustService.listPublicSettledReferralPayouts` | Public SETTLED feed only |
-| `publicAffiliateTrustService.getPublicAffiliateTrustPayload` | Treasury + settled feed |
-| `userController` subscription/referral payload | `referrerCanReceiveTon`, `firstCommissionConsumed` |
-
-#### E) HTTP routes / admin actions
-
-| Method | Route | Action |
-| --- | --- | --- |
-| `GET` | `/api/admin-panel/referral-payouts` | List PENDING+SETTLED for drain |
-| `POST` | `/api/admin-panel/referral-payouts/:paymentId/settle` | Body `{ txHash }` → SETTLED |
-| `GET` | `/api/admin-panel/stars-refunds` | Refund candidates (may void PENDING) |
-| `POST` | `/api/admin-panel/stars-refunds/:paymentId/request` | Request refund |
-| `POST` | `/api/admin-panel/stars-refunds/:paymentId/reject` | Reject |
-| `POST` | `/api/admin-panel/stars-refunds/:paymentId/approve` | Approve/execute → may VOID PENDING |
-| `GET` | `/api/public/config` | Treasury address disclosure |
-| `GET` | `/api/public/settled-referral-payouts` | Public SETTLED rows |
-| `GET` | `/api/public/affiliate-trust` | Treasury + SETTLED feed |
-
-Admin UI: `src/pages/AdminPanelPage.tsx` tab **`payouts`** — labels Settled / Ready to Pay / 21-Day Hold; “Mark Settled” on PENDING (hold not server-enforced).
-
-#### F) Public trust-feed readouts (must stay consistent during drain)
-
-| Readout | Source fields |
-| --- | --- |
-| `maskedWallet` | Referrer `walletAddress` if `walletVerified` |
-| `referrerShareStars` / `amountLabel` (`"N Stars in TON"`) | `referrerShareStars` |
-| `settlementTxHash` / `explorerUrl` | `settlementTxHash` + Tonviewer base |
-| `settledAt` | `settledAt` |
-| Treasury address / explorer | `PUBLIC_TON_TREASURY_ADDRESS` or `YORZA_PUBLIC_TREASURY_ADDRESS` (+ `VITE_PUBLIC_TON_TREASURY_ADDRESS` frontend fallback) |
-
-Invite UI: `InviteFriendsScreen.tsx` loads `getAffiliateTrust` / settled list and shows verified payouts + treasury.
-
-#### G) Client API helpers
-
-| Path | Helpers |
-| --- | --- |
-| `src/services/api.ts` | `getAffiliateTrust`, `getPublicConfig`, admin `listReferralPayouts`, `settleReferralPayout` |
-
-#### H) Env keys involved in trust / settle story
-
-| Env | Purpose |
-| --- | --- |
-| `PUBLIC_TON_TREASURY_ADDRESS` | Public treasury |
-| `YORZA_PUBLIC_TREASURY_ADDRESS` | Alternate treasury env |
-| `VITE_PUBLIC_TON_TREASURY_ADDRESS` | Frontend build-time fallback |
-| `PUBLIC_TONVIEWER_BASE` | Explorer base (default `https://tonviewer.com`) |
-
-#### I) Tests that encode PENDING behavior
-
-| Path | What they assert |
-| --- | --- |
-| `backend/tests/adminReferralPayouts.test.js` | List/settle PENDING |
-| `backend/tests/publicAffiliateTrust.test.js` | SETTLED feed + treasury masking |
-
-#### J) Drain runbook (ops checklist)
-
-1. Export CSV from canonical PENDING query (+ wallet, `fragmentHoldEndsAt`).
-2. For each row: send TON from treasury → `POST .../settle` with tx hash **or** approve refund to VOID if charge refunded.
-3. Re-run query → **count must be 0**.
-4. Spot-check public `/affiliate-trust` only shows SETTLED.
-5. Spot-check Invite history for a known referrer.
-6. Freeze new PENDING (`FEATURE_NATIVE_STARS_AFFILIATE=true`) **before** StarRef enable.
-7. Keep `FEATURE_LEGACY_TON_REFERRAL_SETTLE` only until step 3 is green; then retire UI.
-
-**Nothing in this inventory authorizes deleting `SETTLED`/`VOIDED` historical rows.**
+1. T1 enable StarRef (Option 2 OK).  
+2. T2 atomic flag+CTA+Terms; **freeze snapshotIds**.  
+3. Partition snapshot: payable / in-hold / refund-pending / settle-early overrides.  
+4. Settle or VOID each snapshot id; never add post-T2 payments to snapshot.  
+5. Assert `Payment.count({_id:{$in:snapshotIds}, referrerShareStatus:'PENDING'})===0`.  
+6. Export D4/D5/G1 reports for owner sign-off.  
+7. Retire legacy settle UI when snapshot empty + G1 policy executed.
 
 ---
 
-### 4.5 Terms / privacy / UI copy changes required
+### 4.5 Terms / privacy / UI copy
 
-| Surface | Today **[CODE]** | After native |
-| --- | --- | --- |
-| `/terms` | 50% first month → TON after ~21d; renewals stay with YORZA; wallet required | StarRef % + period; Telegram pays Stars; first-start attribution caveat; dual-link rules; YP closed-loop |
-| `/privacy` | TON payout address + public feed | Narrow/drop TON payout purpose; drop feed if removed |
-| Invite | 50★ / Fragment / treasury / feed | StarRef join + (optional) `ref_` for YP; first-start warning |
-| Marketing `/home` | 21-day TON settle | Native commission messaging |
-| Admin payouts | Manual settle | Drain-only then remove |
-| Operator placeholders | `[OPERATOR LEGAL NAME], [JURISDICTION]` | **Owner-only** fill-in |
+Update `/terms`, `/privacy`, Invite, Marketing, Admin payouts for StarRef %/period, first-start rules, dual-link, cutover/grandfathering disclosure, drop treasury feed when retired. Operator placeholders = owner-only.
 
-### 4.6 Abuse & fraud differences
+### 4.6 Abuse & fraud
 
-| Vector | Current manual TON **[CODE]** | Native Stars |
-| --- | --- | --- |
-| Self-referral | App rejects; velocity on `ref_` | StarRef first-start; multi-account still possible |
-| StarRef-only bypass | N/A | **Bypasses YP velocity** unless Option 2/3 reconciles |
-| Missing wallet | Share skipped; slot consumed | No wallet gate |
-| Refund abuse | Void PENDING; SETTLED may already be paid in TON | Telegram may debit affiliate Stars |
-| Warm-user zero-pay | Late `ref_` fails bind | Late StarRef fails attribute — support risk |
-| Treasury / wrong tx | Human settle risk | Eliminated for referral money rail |
+StarRef bypasses YP velocity unless Option 2/3; warm-user zero-pay; refund debit on Telegram side; Option 3/4 double-pay risk.
 
 ---
 
 ## 5. Legal & Platform Risk Notes (Dubai context)
 
-> **Not legal advice.** Flagged items are for the owner and a Dubai-qualified adviser.
+> **Not legal advice.**
 
-### Why native Stars settlement materially reduces risk vs manual TON
+### What changes
 
-1. **No operator treasury referral payouts** — removes public TON treasury settlement surface (`PUBLIC_TON_TREASURY_ADDRESS` / Invite + Terms).
-2. **Less MLM / “deposit to earn” appearance** — affiliates never deposit; retiring TON cash-out theater helps.
-3. **YP stays closed-loop** — milestones remain off-chain score.
+Native StarRef **removes operator treasury referral TON payouts** and the public verified-payouts theater — a meaningful reduction in “operator pays affiliates in crypto from a treasury” appearance.
 
-### Remaining owner-only questions
+### What does **not** disappear
 
-1. **VARA / virtual-asset positioning** after retiring TON referral payouts. *(Owner + counsel.)*
-2. **Operator identity** placeholders on `/terms` and `/privacy`. *(Owner.)*
-3. **Tax** on Stars affiliate income. *(Owner + counsel.)*
-4. **Commission lock-in:** accept **20% × 1** step-up, or firm **20% × 3**, or **15% × 1** — raise-only. *(Owner.)*
-5. **Dual-link option** (2.2) and first-start messaging (2.1). *(Owner / product.)*
-6. **Region / availability** (`starref_*` config). *(Owner.)*
+- The operator (and affiliates) may still **cash out Stars via Fragment → TON** under Telegram’s own rails.
+- YORZA may still hold TON for testnet/treasury leftovers during drain.
+- Therefore VARA / virtual-asset surface is **reduced and shifted**, **not eliminated**. Counsel should treat “we no longer settle referral TON manually” as helpful but insufficient alone for a no-licence conclusion.
+
+### Owner-only questions
+
+1. VARA positioning given Fragment cash-out still exists upstream.  
+2. Operator legal name / jurisdiction on Terms/Privacy.  
+3. Tax on Stars affiliate income.  
+4. Lock **20%×3** vs **20%×1** if auto-renew imminent.  
+5. G1 grandfathering policy + dual-link option.
 
 ---
 
 ## 6. Ready-to-Execute Implementation Plan (gated on owner approval)
 
-**Do not execute until the owner explicitly approves** this evaluation (commission %, duration, dual-link option, PENDING drain method, Terms operator fields).
-
-### 6.1 Feature flags (proposed)
+### 6.1 Flags
 
 | Flag | Default | Role |
 | --- | --- | --- |
-| `FEATURE_NATIVE_STARS_AFFILIATE` | `false` | Skip `applyFirstMonthReferralShare`; stamp post-cutover rails |
-| `FEATURE_LEGACY_TON_REFERRAL_SETTLE` | `true` until drain done | Admin settle for historical PENDING only |
-| Existing milestone / velocity / refund / auto-renew flags | unchanged | Section 4.2 |
+| `FEATURE_NATIVE_STARS_AFFILIATE` | `false` until T2 | Freeze new PENDING; part of atomic cutover |
+| `FEATURE_LEGACY_TON_REFERRAL_SETTLE` | `true` until snapshot drained | Admin settle for **snapshot only** |
 
-### 6.2 Suggested PR sequence (separate from this docs PR)
+### 6.2 PR sequence (matches Z2 — not drain-first)
 
 | PR | Contents |
 | --- | --- |
-| A | Flags + stop new PENDING + drain scripts + invariants Z/R tests |
-| B | Terms/Privacy/Invite/Marketing; dual-link UX per chosen option |
-| C | Retire settle routes/services/tests after PENDING = 0 |
-| D | Ops: enable StarRef in Telegram at **approved** % / duration |
+| A | Flags, snapshot drain scripts, invariants R1–R4 / Z1, refund-aware payable filter |
+| B | Terms/Privacy/Invite dual-link CTA (dark-deployable; flip at T2) |
+| C | Ops: T1 enable StarRef → T2 atomic flip → T3 drain snapshot |
+| D | Retire settle routes/UI/feed after snapshot 0 |
 
-### 6.3 Migration scripts (outline)
+### 6.3 Scripts
 
 ```text
-scripts/listPendingStarsReferralShares.js
-  → CSV from Section 4.4 canonical query
-
-scripts/assertNoPendingReferralShares.js
-  → exit 1 if any PENDING remain
-
-scripts/assertCutoverInvariants.js
-  → no Payment with affiliateRail STARREF and PENDING/SETTLED TON share
-  → no post-CUTOVER_AT PENDING rows
+listPendingStarsReferralShares.js      # + refundStatus, holdEndsAt
+freezeCutoverSnapshot.js               # write snapshotIds at T2
+assertSnapshotDrained.js
+reportG1GrandfatherCohort.js
+reportWalletMissConsumed.js            # D5
+reportSettledThenRefunded.js           # D4
 ```
 
 ### 6.4 Tests
 
-- Flag off → PENDING as today; flag on → no new PENDING.
-- Rollback simulation: post-`CUTOVER_AT` charge never gains PENDING when flag flips off.
-- Refund still voids legacy PENDING during drain.
-- Milestones + velocity regression on `ref_` path.
-- Manual StarRef purchase: `AffiliateInfo` present; no PENDING row; (Option 2) YP only if `ref_` also used.
+- Flag on ⇒ no new PENDING.  
+- Snapshot membership immutable to post-T2 confirms.  
+- Rollback cannot PENDING post-`CUTOVER_AT` charges.  
+- Option 2: StarRef enabled + flag off does not create double PENDING+StarRef for disjoint starts.  
+- Milestones/velocity regression on `ref_`.
 
 ### 6.5 Manual checklist (owner)
 
-- [ ] Choose dual-link option (2.2) and first-start mitigation (2.1)
-- [ ] Choose lock-in: **20%×1 step-up (recommended)** / **20%×3 (lean)** / **15%×1**
-- [ ] Counsel: Dubai / VARA questions (Section 5)
-- [ ] Fill operator legal placeholders
-- [ ] Complete PENDING drain inventory (Section 4.4) → count 0
-- [ ] Set native flag true → record `CUTOVER_AT` → enable StarRef
-- [ ] Verify one live referred purchase: no double-pay, no zero-pay vs promised CTA
-- [ ] Retire public treasury marketing when feed off
+- [ ] Approve **20% × 3** (or 20%×1 if auto-renew ≤1–2 cycles)  
+- [ ] Pick dual-link option (default 2) + G1 grandfathering policy  
+- [ ] Counsel: VARA reduced/shifted (§5)  
+- [ ] Fill operator placeholders  
+- [ ] T1 enable StarRef → T2 atomic flag/CTA/Terms + freeze snapshot → T3 drain  
+- [ ] Sign off D3/D4/D5/G1 reports  
+- [ ] Verify no double-pay (esp. if experimenting with Option 3)  
+- [ ] Retire public treasury feed when snapshot done  
 
 ### 6.6 Rollback
 
-- Obey invariants **R1–R4** (Section 4.3): flag off does **not** mint TON shares for StarRef-era charges.
-- Telegram terminate ≠ permission to double-pay.
-- Historical `SETTLED` TON and paid StarRef commissions stay.
+Obey R1–R4. Telegram terminate ≠ mint TON for StarRef-era charges.
 
 ---
 
@@ -865,19 +707,16 @@ scripts/assertCutoverInvariants.js
 
 | Fact | Location |
 | --- | --- |
-| 50% first-month Stars share | `backend/src/services/starsPaymentService.js` (`applyFirstMonthReferralShare`) |
-| Signup `ref_` lock + velocity | `backend/src/services/referralService.js` |
-| Renewals pay 0 share | `starsPaymentService.js` renewal branch |
-| 21-day hold constant | `adminReferralPayoutService.js` `FRAGMENT_HOLD_MS` |
-| Admin settle routes | `adminPanelRoutes.js` |
-| Public feed routes | `publicRoutes.js` / `publicAffiliateTrustService.js` |
-| YP milestones 500/1500/3000 | `referralMilestones.js` |
-| Velocity 3/hr 10/day | `featureFlags.js` |
-| Terms referral paragraph | `src/pages/LegalPage.tsx` |
-| Invite link `?start=ref_` | `InviteFriendsScreen.tsx`, `userRoutes.js`, `telegramBot.js` |
-| No StarRef implementation in repo | no `updateStarRefProgram` / `AffiliateInfo` / `starref_` |
+| 50% first-month share | `starsPaymentService.applyFirstMonthReferralShare` |
+| `ref_` lock + velocity | `referralService.js` |
+| 21d hold display | `adminReferralPayoutService.js` |
+| Settle / public feed routes | `adminPanelRoutes.js`, `publicRoutes.js` |
+| Refund void PENDING / warn SETTLED | `starsRefundService.js` |
+| TON lock fields | `User.tonFirstCommissionLockPaymentId` — testnet path |
+| YP milestones | `referralMilestones.js` |
+| No StarRef in repo | no `AffiliateInfo` / `starref_` / `updateStarRefProgram` |
 
-## Appendix B — Source links (Telegram)
+## Appendix B — Telegram sources
 
 - https://telegram.org/blog/affiliate-programs  
 - https://telegram.org/tos/affiliate-program  
