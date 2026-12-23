@@ -12,6 +12,7 @@ import {
   Pencil,
   Plus,
   Save,
+  Swords,
   Trash2,
   Video
 } from 'lucide-react'
@@ -22,8 +23,9 @@ import {
   type AdminReferralPayout,
   type AdminStarsRefund
 } from '../services/api'
+import type { AdminBossEvent } from '../types/game'
 
-type Tab = 'ads' | 'videos' | 'payouts' | 'refunds' | 'credentials'
+type Tab = 'ads' | 'videos' | 'payouts' | 'refunds' | 'bosses' | 'credentials'
 
 interface VideoCodeRow {
   _id?: string
@@ -69,10 +71,24 @@ const AdminPanelPage: React.FC = () => {
   const [videos, setVideos] = useState<VideoCodeRow[]>([])
   const [payouts, setPayouts] = useState<AdminReferralPayout[]>([])
   const [refunds, setRefunds] = useState<AdminStarsRefund[]>([])
+  const [bossEvents, setBossEvents] = useState<AdminBossEvent[]>([])
   const [settleHashes, setSettleHashes] = useState<Record<string, string>>({})
   const [copiedWallet, setCopiedWallet] = useState<string | null>(null)
   const [editingAd, setEditingAd] = useState<Partial<AdminCampaign> | null>(null)
   const [editingVideo, setEditingVideo] = useState<VideoCodeRow | null>(null)
+  const [creatingBoss, setCreatingBoss] = useState(false)
+  const [bossForm, setBossForm] = useState({
+    name: '',
+    description: '',
+    maxHp: 10000,
+    minContribution: 100,
+    startsAt: '',
+    endsAt: '',
+    yp25: 50,
+    yp50: 100,
+    yp75: 150,
+    yp100: 250
+  })
   const [statsMap, setStatsMap] = useState<Record<string, AdminCampaignStats | null>>({})
   const [busy, setBusy] = useState(false)
   const [banner, setBanner] = useState<{ type: 'ok' | 'err'; text: string } | null>(null)
@@ -99,6 +115,11 @@ const AdminPanelPage: React.FC = () => {
   const refreshPayouts = useCallback(async () => {
     const list = await apiService.adminListReferralPayouts()
     setPayouts(list)
+  }, [])
+
+  const refreshBossEvents = useCallback(async () => {
+    const list = await apiService.adminListBossEvents()
+    setBossEvents(list)
   }, [])
 
   const refreshRefunds = useCallback(async () => {
@@ -140,7 +161,91 @@ const AdminPanelPage: React.FC = () => {
     refreshVideos().catch(() => showBanner('err', 'Failed to load video codes'))
     refreshPayouts().catch(() => showBanner('err', 'Failed to load referral payouts'))
     refreshRefunds().catch(() => showBanner('err', 'Failed to load Stars refunds'))
-  }, [authed, refreshCampaigns, refreshVideos, refreshPayouts, refreshRefunds])
+    refreshBossEvents().catch(() => showBanner('err', 'Failed to load boss events'))
+  }, [
+    authed,
+    refreshCampaigns,
+    refreshVideos,
+    refreshPayouts,
+    refreshRefunds,
+    refreshBossEvents
+  ])
+
+  const handleCreateBoss = async () => {
+    if (!bossForm.name.trim() || !bossForm.startsAt || !bossForm.endsAt) {
+      showBanner('err', 'Name, startsAt, and endsAt are required')
+      return
+    }
+    setBusy(true)
+    try {
+      await apiService.adminCreateBossEvent({
+        name: bossForm.name.trim(),
+        description: bossForm.description.trim(),
+        maxHp: Number(bossForm.maxHp) || 0,
+        minContribution: Number(bossForm.minContribution) || 0,
+        startsAt: new Date(bossForm.startsAt).toISOString(),
+        endsAt: new Date(bossForm.endsAt).toISOString(),
+        milestoneYp: {
+          25: Number(bossForm.yp25) || 0,
+          50: Number(bossForm.yp50) || 0,
+          75: Number(bossForm.yp75) || 0,
+          100: Number(bossForm.yp100) || 0
+        }
+      })
+      setCreatingBoss(false)
+      setBossForm({
+        name: '',
+        description: '',
+        maxHp: 10000,
+        minContribution: 100,
+        startsAt: '',
+        endsAt: '',
+        yp25: 50,
+        yp50: 100,
+        yp75: 150,
+        yp100: 250
+      })
+      await refreshBossEvents()
+      showBanner('ok', 'Boss event scheduled')
+    } catch (err: any) {
+      showBanner('err', err?.message || 'Failed to create boss')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handleCancelBoss = async (id: string) => {
+    if (
+      !window.confirm(
+        'Cancel this boss event? Players can no longer deal damage. Canceling forfeits unsettled milestone YP and top-contributor rewards.'
+      )
+    ) {
+      return
+    }
+    setBusy(true)
+    try {
+      await apiService.adminCancelBossEvent(id)
+      await refreshBossEvents()
+      showBanner('ok', 'Boss canceled — unsettled rewards forfeited')
+    } catch (err: any) {
+      showBanner('err', err?.message || 'Failed to cancel boss')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handleSettleBoss = async (id: string) => {
+    setBusy(true)
+    try {
+      await apiService.adminSettleBossEvent(id)
+      await refreshBossEvents()
+      showBanner('ok', 'Boss settlement ran (idempotent)')
+    } catch (err: any) {
+      showBanner('err', err?.message || 'Failed to settle boss')
+    } finally {
+      setBusy(false)
+    }
+  }
 
   const payoutStatusLabel = (p: AdminReferralPayout) => {
     if (p.referrerShareStatus === 'SETTLED') return 'Settled'
@@ -438,6 +543,7 @@ const AdminPanelPage: React.FC = () => {
               { id: 'videos' as Tab, label: 'Video codes', icon: Video },
               { id: 'payouts' as Tab, label: 'Referral Payouts', icon: Coins },
               { id: 'refunds' as Tab, label: 'Stars Refunds', icon: EyeOff },
+              { id: 'bosses' as Tab, label: 'Boss Events', icon: Swords },
               { id: 'credentials' as Tab, label: 'Credentials', icon: KeyRound }
             ] as const
           ).map(({ id, label, icon: Icon }) => (
@@ -966,6 +1072,198 @@ const AdminPanelPage: React.FC = () => {
                             </button>
                           )}
                         </>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
+
+        {tab === 'bosses' && (
+          <section>
+            <div className="flex items-center justify-between mb-4 gap-3">
+              <div>
+                <h2 className="font-yorza-body text-lg font-semibold">Boss Events</h2>
+                <p className="text-xs text-white/40 mt-1">
+                  Cooperative HP events. Milestone YP is closed-loop (not cash/token). Overlapping
+                  SCHEDULED/ACTIVE windows are rejected (409). Canceling a boss forfeits unsettled
+                  milestones and top-contributor rewards.
+                </p>
+              </div>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    refreshBossEvents().catch(() => showBanner('err', 'Failed to refresh bosses'))
+                  }
+                  className="px-3 py-2 text-sm border border-white/15 text-white/70 hover:border-yorza-cyan/50"
+                >
+                  Refresh
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCreatingBoss(true)}
+                  className="yorza-cta inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold text-black"
+                >
+                  <Plus className="w-4 h-4" />
+                  Schedule boss
+                </button>
+              </div>
+            </div>
+
+            {creatingBoss && (
+              <div className="yorza-panel p-5 mb-6 space-y-3">
+                <h3 className="font-medium text-yorza-cyan">New boss event</h3>
+                <input
+                  className="yorza-input"
+                  placeholder="Name"
+                  value={bossForm.name}
+                  onChange={(e) => setBossForm({ ...bossForm, name: e.target.value })}
+                />
+                <textarea
+                  className="yorza-input"
+                  rows={2}
+                  placeholder="Description (optional)"
+                  value={bossForm.description}
+                  onChange={(e) => setBossForm({ ...bossForm, description: e.target.value })}
+                />
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <label className="text-xs text-white/50">
+                    Max HP
+                    <input
+                      type="number"
+                      className="yorza-input mt-1"
+                      value={bossForm.maxHp}
+                      onChange={(e) =>
+                        setBossForm({ ...bossForm, maxHp: Number(e.target.value) || 0 })
+                      }
+                    />
+                  </label>
+                  <label className="text-xs text-white/50">
+                    Min contribution
+                    <input
+                      type="number"
+                      className="yorza-input mt-1"
+                      value={bossForm.minContribution}
+                      onChange={(e) =>
+                        setBossForm({
+                          ...bossForm,
+                          minContribution: Number(e.target.value) || 0
+                        })
+                      }
+                    />
+                  </label>
+                  <label className="text-xs text-white/50">
+                    Starts at
+                    <input
+                      type="datetime-local"
+                      className="yorza-input mt-1"
+                      value={bossForm.startsAt}
+                      onChange={(e) => setBossForm({ ...bossForm, startsAt: e.target.value })}
+                    />
+                  </label>
+                  <label className="text-xs text-white/50">
+                    Ends at
+                    <input
+                      type="datetime-local"
+                      className="yorza-input mt-1"
+                      value={bossForm.endsAt}
+                      onChange={(e) => setBossForm({ ...bossForm, endsAt: e.target.value })}
+                    />
+                  </label>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  {(
+                    [
+                      ['yp25', '25% YP'],
+                      ['yp50', '50% YP'],
+                      ['yp75', '75% YP'],
+                      ['yp100', '100% YP']
+                    ] as const
+                  ).map(([key, label]) => (
+                    <label key={key} className="text-xs text-white/50">
+                      {label}
+                      <input
+                        type="number"
+                        className="yorza-input mt-1"
+                        value={bossForm[key]}
+                        onChange={(e) =>
+                          setBossForm({ ...bossForm, [key]: Number(e.target.value) || 0 })
+                        }
+                      />
+                    </label>
+                  ))}
+                </div>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleCreateBoss()}
+                    className="yorza-cta px-4 py-2 text-sm font-semibold text-black disabled:opacity-50"
+                  >
+                    Create
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCreatingBoss(false)}
+                    className="px-4 py-2 text-sm border border-white/15 text-white/70"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {bossEvents.length === 0 ? (
+              <p className="text-white/40 text-sm">No boss events yet.</p>
+            ) : (
+              <div className="space-y-3">
+                {bossEvents.map((b) => (
+                  <div
+                    key={b._id}
+                    className="border border-white/10 p-4 flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between"
+                  >
+                    <div className="text-sm space-y-1">
+                      <p className="font-semibold text-white">{b.name}</p>
+                      <p className="text-xs text-white/50 font-mono">{b._id}</p>
+                      <p>
+                        {b.status} · HP {b.remainingHp}/{b.maxHp} · min {b.minContribution}
+                      </p>
+                      <p className="text-xs text-white/40">
+                        {new Date(b.startsAt).toLocaleString()} →{' '}
+                        {new Date(b.endsAt).toLocaleString()}
+                      </p>
+                      {b.status === 'CANCELED' && (
+                        <p className="text-xs text-amber-300/90">
+                          Canceled — unsettled milestone YP and top-contributor rewards were
+                          forfeited.
+                        </p>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {(b.status === 'SCHEDULED' || b.status === 'ACTIVE') && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void handleCancelBoss(b._id)}
+                          className="px-3 py-1.5 text-xs border border-red-400/40 text-red-300"
+                        >
+                          Cancel
+                        </button>
+                      )}
+                      {(b.status === 'DEFEATED' ||
+                        b.status === 'ENDED' ||
+                        b.status === 'ACTIVE') && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void handleSettleBoss(b._id)}
+                          className="px-3 py-1.5 text-xs border border-yorza-cyan/40 text-yorza-cyan"
+                        >
+                          Settle
+                        </button>
                       )}
                     </div>
                   </div>

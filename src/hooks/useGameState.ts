@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
-import { GameState, DailyTask } from '../types/game'
+import { BossCompactState, GameState, DailyTask } from '../types/game'
 import { apiService, getApiBaseUrl } from '../services/api'
 
 const showNotification = (message: string, type: 'success' | 'error' | 'info' = 'success') => {
@@ -71,6 +71,7 @@ function normalizeGameState(raw: Partial<GameState>): GameState {
 
 export const useGameState = (userId?: string) => {
   const [gameState, setGameState] = useState<GameState>(DEFAULT_GAME_STATE)
+  const [bossState, setBossState] = useState<BossCompactState | null>(null)
   const [energyTimer, setEnergyTimer] = useState<NodeJS.Timeout | null>(null)
   const [isInitialized, setIsInitialized] = useState(false)
   const [unsyncedTaps, setUnsyncedTaps] = useState(0)
@@ -85,6 +86,7 @@ export const useGameState = (userId?: string) => {
 
   useEffect(() => {
     setGameState(DEFAULT_GAME_STATE)
+    setBossState(null)
     setIsInitialized(false)
     unsyncedRef.current = 0
     setUnsyncedTaps(0)
@@ -92,6 +94,19 @@ export const useGameState = (userId?: string) => {
       localStorage.removeItem(`tapEarnGameState_${userId}`)
     }
   }, [userId])
+
+  const refreshBossState = useCallback(async () => {
+    try {
+      const data = await apiService.getCurrentBoss()
+      if (!data.enabled) {
+        setBossState(null)
+        return
+      }
+      setBossState(data.boss)
+    } catch (error) {
+      console.error('Failed to load boss state:', error)
+    }
+  }, [])
 
   useEffect(() => {
     if (!isInitialized) return
@@ -135,11 +150,18 @@ export const useGameState = (userId?: string) => {
     setIsSyncing(true)
 
     try {
+      let lastBoss: BossCompactState | null | undefined
       while (unsyncedRef.current > 0) {
         const tapsToSync = Math.min(unsyncedRef.current, MAX_TAPS_PER_SYNC)
-        await apiService.syncTaps(tapsToSync)
+        const syncResult = await apiService.syncTaps(tapsToSync)
+        if (syncResult && Object.prototype.hasOwnProperty.call(syncResult, 'boss')) {
+          lastBoss = syncResult.boss ?? null
+        }
         unsyncedRef.current = Math.max(0, unsyncedRef.current - tapsToSync)
         setUnsyncedTaps(unsyncedRef.current)
+      }
+      if (lastBoss !== undefined) {
+        setBossState(lastBoss)
       }
       const stateResult = await apiService.getGameState()
       loadGameState(stateResult.data)
@@ -303,6 +325,9 @@ export const useGameState = (userId?: string) => {
 
   return {
     gameState,
+    bossState,
+    setBossState,
+    refreshBossState,
     loadGameState,
     tap,
     completeDailyTask,

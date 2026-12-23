@@ -3,6 +3,8 @@ import { POINT_SOURCES } from '../constants/leagues.js';
 import { awardPoints } from './pointsService.js';
 import { onTaps, onPointsEarned } from './questService.js';
 import { maybeCreditActiveReferral } from './referralMilestoneService.js';
+import { attachBossToTapResult } from './bossDamageService.js';
+import { bossEventsEnabled } from './bossEventService.js';
 
 const MAX_TAPS_PER_REQUEST = 100;
 const MIN_TAP_INTERVAL_MS = 50;
@@ -93,6 +95,11 @@ export async function processSingleTap(telegramId) {
   await onPointsEarned(telegramId, pointsEarned);
   await maybeCreditActiveReferral(telegramId);
 
+  // Member 2× tap power applies to boss damage; energy already gated above.
+  const boss = bossEventsEnabled()
+    ? await attachBossToTapResult(telegramId, pointsEarned, 1)
+    : null;
+
   const refreshed = await User.findOne({ telegramId });
 
   return {
@@ -100,7 +107,8 @@ export async function processSingleTap(telegramId) {
     energy: refreshed.energy,
     totalTaps: refreshed.totalTaps,
     pointsEarned,
-    duplicate: result.duplicate
+    duplicate: result.duplicate,
+    boss
   };
 }
 
@@ -111,12 +119,16 @@ export async function processTapBatch(telegramId, requestedTapCount) {
   if (requestedTapCount === 0) {
     const user = await User.findOne({ telegramId });
     if (!user) throw new Error('User not found');
+    const boss = bossEventsEnabled()
+      ? await attachBossToTapResult(telegramId, 0, 0)
+      : null;
     return {
       points: user.points,
       energy: user.calculateCurrentEnergy(),
       totalTaps: user.totalTaps,
       pointsEarned: 0,
-      syncedTaps: 0
+      syncedTaps: 0,
+      boss
     };
   }
 
@@ -168,6 +180,12 @@ export async function processTapBatch(telegramId, requestedTapCount) {
   await onPointsEarned(telegramId, pointsEarned);
   await maybeCreditActiveReferral(telegramId);
 
+  // Damage = effectiveTapPower (member 2×) × validated taps; energy already gated.
+  const perTapDamage = user.effectiveTapPower();
+  const boss = bossEventsEnabled()
+    ? await attachBossToTapResult(telegramId, perTapDamage, tapCount)
+    : null;
+
   const refreshed = await User.findOne({ telegramId });
 
   return {
@@ -175,7 +193,8 @@ export async function processTapBatch(telegramId, requestedTapCount) {
     energy: refreshed.energy,
     totalTaps: refreshed.totalTaps,
     pointsEarned,
-    syncedTaps: tapCount
+    syncedTaps: tapCount,
+    boss
   };
 }
 

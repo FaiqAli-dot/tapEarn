@@ -2,13 +2,16 @@ import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Zap, Flame, ChevronRight } from 'lucide-react'
-import { EngagementMilestones, GameState } from '../types/game'
+import { BossCompactState, EngagementMilestones, GameState } from '../types/game'
 import { useTelegram } from '../hooks/useTelegram'
+import BossEventBanner from '../components/BossEventBanner'
 
 interface HomeScreenProps {
   gameState: GameState
   onTap: () => void
   onQuestClaimed?: () => void
+  bossState?: BossCompactState | null
+  onBossUpdate?: (boss: BossCompactState | null) => void
 }
 
 function reducedMotion() {
@@ -64,7 +67,12 @@ function waitLabel(energy: number, max: number, rate: number) {
 
 const COACH_KEY = 'yorza_coach_step'
 
-const HomeScreen: React.FC<HomeScreenProps> = ({ gameState, onTap }) => {
+const HomeScreen: React.FC<HomeScreenProps> = ({
+  gameState,
+  onTap,
+  bossState = null,
+  onBossUpdate
+}) => {
   const { hapticFeedback, notificationFeedback } = useTelegram()
   const [floaters, setFloaters] = useState<{ id: number; amount: number }[]>([])
   const [combo, setCombo] = useState(0)
@@ -130,6 +138,9 @@ const HomeScreen: React.FC<HomeScreenProps> = ({ gameState, onTap }) => {
         </div>
         <div className="mx-auto mt-2 h-0.5 max-w-[220px] overflow-hidden rounded-full bg-white/20">
           <div className="h-full bg-[#2ef2ff]" style={{ width: `${xpPercent}%` }} />
+        </div>
+        <div className="mt-3">
+          <BossEventBanner boss={bossState} onBossUpdate={onBossUpdate} />
         </div>
       </div>
 
