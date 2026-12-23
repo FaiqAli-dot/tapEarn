@@ -6,19 +6,27 @@
 export const CLAN_MEMBER_CAP = 30;
 
 /**
- * Large YP cost for non-Stars members creating a clan (Stars members create free).
- * Owner confirmation: 50,000 YP vs ~750/day typical income is intentional high gate.
+ * YP cost for non-Stars members creating a clan (Stars members create free).
+ * Owner-confirmed: 10,000 YP (was 50,000).
  */
-export const CLAN_CREATE_YP_COST = 50_000;
+export const CLAN_CREATE_YP_COST = 10_000;
 
 /** 24-hour leave cooldown before re-join / create. */
 export const CLAN_LEAVE_COOLDOWN_MS = 24 * 60 * 60 * 1000;
 
 /**
- * Minimum personal contribution on a quest's metric required to claim.
+ * Minimum personal contribution (~1% of each quest target) required to claim.
  * Blocks zero-contribution / late-joiner farming of already-complete clan quests.
  */
-export const CLAN_QUEST_MIN_PERSONAL = 1;
+export const CLAN_QUEST_MIN_PERSONAL_BY_METRIC = {
+  TAPS: 50,
+  BOSS_DAMAGE: 25,
+  QUESTS_COMPLETED: 1
+};
+
+export function minPersonalContribution(metric) {
+  return CLAN_QUEST_MIN_PERSONAL_BY_METRIC[metric] ?? 1;
+}
 
 export const CLAN_ROLES = ['LEADER', 'OFFICER', 'MEMBER'];
 

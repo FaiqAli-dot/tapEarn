@@ -35,7 +35,11 @@ import {
   clanQuestRewardReferenceId,
   refreshClanQuestProgress
 } from '../src/services/clanQuestService.js';
-import { CLAN_QUEST_DEFS } from '../src/services/clanConstants.js';
+import {
+  CLAN_QUEST_DEFS,
+  CLAN_QUEST_MIN_PERSONAL_BY_METRIC,
+  minPersonalContribution
+} from '../src/services/clanConstants.js';
 import User from '../src/models/User.js';
 import Clan from '../src/models/Clan.js';
 import ClanMember from '../src/models/ClanMember.js';
@@ -549,6 +553,119 @@ describe('weekly clan quests + league isolation', () => {
     assert.equal(stranger.status, 403);
   });
 
+  it('enforces ~1% personal minimums (50 taps / 25 boss / 1 quest)', async () => {
+    assert.equal(minPersonalContribution('TAPS'), 50);
+    assert.equal(minPersonalContribution('BOSS_DAMAGE'), 25);
+    assert.equal(minPersonalContribution('QUESTS_COMPLETED'), 1);
+    assert.equal(CLAN_QUEST_MIN_PERSONAL_BY_METRIC.TAPS, 50);
+
+    await createUser('min-lead', { points: CLAN_CREATE_YP_COST });
+    await createUser('min-mem', { points: 0 });
+    const created = await createClan('min-lead', { name: 'Min Gate', tag: 'MIN' });
+    await joinClanByCode('min-mem', created.clan.inviteCode);
+
+    const tapsDef = CLAN_QUEST_DEFS.find((d) => d.questId === 'weekly-taps');
+    const bossDef = CLAN_QUEST_DEFS.find((d) => d.questId === 'weekly-boss');
+    const questsDef = CLAN_QUEST_DEFS.find((d) => d.questId === 'weekly-quests');
+
+    // Leader completes all three quests; member contributes below thresholds
+    await recordClanActivity('min-lead', {
+      taps: tapsDef.target,
+      bossDamage: bossDef.target,
+      questsCompleted: questsDef.target
+    });
+    await recordClanActivity('min-mem', {
+      taps: CLAN_QUEST_MIN_PERSONAL_BY_METRIC.TAPS - 1,
+      bossDamage: CLAN_QUEST_MIN_PERSONAL_BY_METRIC.BOSS_DAMAGE - 1,
+      questsCompleted: 0
+    });
+    await refreshClanQuestProgress(created.clan.id);
+
+    await assert.rejects(
+      () => claimClanQuest('min-mem', created.clan.id, 'weekly-taps'),
+      (err) => err.code === 'NO_CONTRIBUTION' || err.status === 403
+    );
+    await assert.rejects(
+      () => claimClanQuest('min-mem', created.clan.id, 'weekly-boss'),
+      (err) => err.code === 'NO_CONTRIBUTION' || err.status === 403
+    );
+    await assert.rejects(
+      () => claimClanQuest('min-mem', created.clan.id, 'weekly-quests'),
+      (err) => err.code === 'NO_CONTRIBUTION' || err.status === 403
+    );
+
+    // Top up to exact thresholds — claims succeed
+    await recordClanActivity('min-mem', {
+      taps: 1,
+      bossDamage: 1,
+      questsCompleted: 1
+    });
+
+    const tapClaim = await claimClanQuest('min-mem', created.clan.id, 'weekly-taps');
+    assert.equal(tapClaim.duplicate, false);
+    const bossClaim = await claimClanQuest('min-mem', created.clan.id, 'weekly-boss');
+    assert.equal(bossClaim.duplicate, false);
+    const questClaim = await claimClanQuest('min-mem', created.clan.id, 'weekly-quests');
+    assert.equal(questClaim.duplicate, false);
+  });
+
+  it('latches quest completion when a top contributor leaves', async () => {
+    await createUser('latch-lead', { points: CLAN_CREATE_YP_COST });
+    await createUser('latch-stay', { points: 0 });
+    const created = await createClan('latch-lead', { name: 'Latch Clan', tag: 'LCH' });
+    await joinClanByCode('latch-stay', created.clan.inviteCode);
+
+    const tapsDef = CLAN_QUEST_DEFS.find((d) => d.questId === 'weekly-taps');
+    // Top contributor does almost all taps; stayer meets personal minimum only
+    await recordClanActivity('latch-lead', { taps: tapsDef.target });
+    await recordClanActivity('latch-stay', {
+      taps: CLAN_QUEST_MIN_PERSONAL_BY_METRIC.TAPS
+    });
+    await refreshClanQuestProgress(created.clan.id);
+
+    const beforeLeave = await getClanQuests(created.clan.id, 'latch-stay');
+    const beforeQuest = beforeLeave.quests.find((q) => q.questId === 'weekly-taps');
+    assert.equal(beforeQuest.complete, true);
+    assert.equal(beforeQuest.claimable, true);
+
+    const weekKey = currentWeekKey();
+    const docBefore = await ClanQuest.findOne({
+      clanId: created.clan.id,
+      weekKey,
+      questId: 'weekly-taps'
+    }).lean();
+    assert.ok(docBefore.completedAt);
+
+    // Top contributor leaves — live ACTIVE progress drops below target
+    await leaveClan('latch-lead');
+    await refreshClanQuestProgress(created.clan.id);
+
+    const docAfter = await ClanQuest.findOne({
+      clanId: created.clan.id,
+      weekKey,
+      questId: 'weekly-taps'
+    }).lean();
+    assert.ok(docAfter.completedAt, 'completedAt must remain latched');
+    assert.equal(
+      String(docAfter.completedAt),
+      String(docBefore.completedAt),
+      'completedAt timestamp must not reset'
+    );
+    assert.ok(
+      docAfter.progress >= tapsDef.target,
+      'stored progress must stay at/above target after latch'
+    );
+
+    const afterLeave = await getClanQuests(created.clan.id, 'latch-stay');
+    const afterQuest = afterLeave.quests.find((q) => q.questId === 'weekly-taps');
+    assert.equal(afterQuest.complete, true);
+    assert.equal(afterQuest.claimable, true);
+
+    const claim = await claimClanQuest('latch-stay', created.clan.id, 'weekly-taps');
+    assert.equal(claim.duplicate, false);
+    assert.equal(claim.ypReward, tapsDef.ypReward);
+  });
+
   it('denies same-week re-claim after hopping clans (no clanId in referenceId)', async () => {
     await createUser('hop-a', { points: CLAN_CREATE_YP_COST * 2 });
     await createUser('hop-b', { points: CLAN_CREATE_YP_COST });
@@ -570,9 +687,11 @@ describe('weekly clan quests + league isolation', () => {
     await joinClanByCode('hop-helper', clanB.clan.inviteCode);
     await joinClanByCode('hop-a', clanB.clan.inviteCode);
 
-    // Clan B completes the same weekly quest; hopper also contributes personally
+    // Clan B completes the same weekly quest; hopper meets personal minimum
     await recordClanActivity('hop-helper', { taps: tapsDef.target });
-    await recordClanActivity('hop-a', { taps: 5 });
+    await recordClanActivity('hop-a', {
+      taps: CLAN_QUEST_MIN_PERSONAL_BY_METRIC.TAPS
+    });
 
     const again = await claimClanQuest('hop-a', clanB.clan.id, 'weekly-taps');
     assert.equal(again.duplicate, true);

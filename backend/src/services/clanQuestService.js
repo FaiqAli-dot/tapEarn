@@ -8,7 +8,7 @@ import { getSeasonBounds } from '../utils/seasonTime.js';
 import { awardPoints } from './pointsService.js';
 import {
   CLAN_QUEST_DEFS,
-  CLAN_QUEST_MIN_PERSONAL
+  minPersonalContribution
 } from './clanConstants.js';
 import { getActiveMembership } from './clanService.js';
 
@@ -206,12 +206,22 @@ export async function refreshClanQuestProgress(clanId, weekKey = currentWeekKey(
   const totals = await aggregateClanProgress(clanId, weekKey);
 
   for (const def of CLAN_QUEST_DEFS) {
-    const progress = totals[def.metric] || 0;
+    const liveProgress = totals[def.metric] || 0;
     const existing = await ClanQuest.findOne({ clanId, weekKey, questId: def.questId })
       .select('completedAt progress')
       .lean();
-    const alreadyComplete = existing?.completedAt != null;
-    const nowComplete = progress >= def.target;
+    const nowComplete = liveProgress >= def.target;
+
+    // Latch completion: once completedAt is set, never clear it and never let
+    // stored progress fall below target (e.g. when a top contributor leaves).
+    let completedAt = existing?.completedAt || null;
+    if (!completedAt && nowComplete) {
+      completedAt = new Date();
+    }
+    const latched = Boolean(completedAt);
+    const progress = latched
+      ? Math.max(liveProgress, def.target)
+      : liveProgress;
 
     await ClanQuest.updateOne(
       { clanId, weekKey, questId: def.questId },
@@ -219,13 +229,7 @@ export async function refreshClanQuestProgress(clanId, weekKey = currentWeekKey(
         $set: {
           progress,
           updatedAt: new Date(),
-          // Preserve first completion timestamp (needed for late-joiner checks).
-          completedAt:
-            nowComplete && alreadyComplete
-              ? existing.completedAt
-              : nowComplete
-                ? new Date()
-                : null
+          completedAt
         }
       }
     );
@@ -242,31 +246,35 @@ function personalContribution(membership, metric) {
 
 function canClaimWithContribution(membership, def, quest) {
   if (!membership) return { ok: false, reason: 'NOT_IN_CLAN' };
+  const minRequired = minPersonalContribution(def.metric);
   const contrib = personalContribution(membership, def.metric);
-  if (contrib < CLAN_QUEST_MIN_PERSONAL) {
-    return { ok: false, reason: 'NO_CONTRIBUTION' };
+  if (contrib < minRequired) {
+    return { ok: false, reason: 'NO_CONTRIBUTION', minRequired, contrib };
   }
 
   // Late joiners who only showed up after the clan already completed the quest
-  // still need personal contribution (checked above). Extra guard: if they joined
-  // after completion with no contribution they are already denied; with contribution
-  // they may claim (they helped after joining).
+  // still need the metric minimum (checked above).
   if (quest?.completedAt && membership.joinedAt) {
     const joinedAt = new Date(membership.joinedAt).getTime();
     const completedAt = new Date(quest.completedAt).getTime();
-    if (joinedAt > completedAt && contrib < CLAN_QUEST_MIN_PERSONAL) {
-      return { ok: false, reason: 'LATE_JOINER' };
+    if (joinedAt > completedAt && contrib < minRequired) {
+      return { ok: false, reason: 'LATE_JOINER', minRequired, contrib };
     }
   }
 
-  return { ok: true, contrib };
+  return { ok: true, contrib, minRequired };
+}
+
+function isQuestComplete(doc, target) {
+  if (doc?.completedAt) return true;
+  return (Number(doc?.progress) || 0) >= target;
 }
 
 function questPublicView(doc, def, userId, membership = null) {
-  const progress = Number(doc.progress) || 0;
   const target = def?.target || doc.target;
+  const progress = Number(doc.progress) || 0;
   const claimedBy = doc.claimedBy || [];
-  const complete = progress >= target;
+  const complete = isQuestComplete(doc, target);
   const claimed = userId ? claimedBy.includes(String(userId)) : false;
   const eligibility = membership
     ? canClaimWithContribution(membership, def || doc, doc)
@@ -281,7 +289,7 @@ function questPublicView(doc, def, userId, membership = null) {
     description: def?.description || '',
     metric: doc.metric,
     target,
-    progress: Math.min(progress, target),
+    progress: Math.min(Math.max(progress, complete ? target : 0), target),
     rawProgress: progress,
     complete,
     claimed,
@@ -350,14 +358,14 @@ export async function claimClanQuest(userId, clanId, questId) {
   const quest = await ClanQuest.findOne({ clanId, weekKey, questId });
   if (!quest) throw httpError('Quest not found', 404);
 
-  if ((quest.progress || 0) < def.target) {
+  if (!isQuestComplete(quest, def.target)) {
     throw httpError('Quest not complete yet', 400, 'NOT_COMPLETE');
   }
 
   const eligibility = canClaimWithContribution(liveMembership, def, quest);
   if (!eligibility.ok) {
     throw httpError(
-      'Personal contribution required to claim this clan quest',
+      `Personal contribution required to claim this clan quest (min ${eligibility.minRequired ?? minPersonalContribution(def.metric)})`,
       403,
       eligibility.reason || 'NO_CONTRIBUTION'
     );
@@ -422,4 +430,9 @@ export async function claimClanQuest(userId, clanId, questId) {
   };
 }
 
-export { CLAN_QUEST_DEFS, metricField, CLAN_QUEST_MIN_PERSONAL };
+export {
+  CLAN_QUEST_DEFS,
+  metricField,
+  minPersonalContribution,
+  isQuestComplete
+};

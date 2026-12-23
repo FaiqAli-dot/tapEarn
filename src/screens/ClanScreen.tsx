@@ -381,7 +381,7 @@ const ClanScreen: React.FC = () => {
             </button>
             <h2 className="text-lg font-semibold">Create a clan</h2>
             <p className="text-xs text-white/45">
-              Stars members create free. Others pay a large YP cost (server-checked).
+              Stars members create free. Others pay 10,000 YP (server-checked).
             </p>
             <input
               className="yorza-input w-full"
