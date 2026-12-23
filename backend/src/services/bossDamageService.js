@@ -38,16 +38,22 @@ export async function stampCrossedMilestones(bossId, now = new Date()) {
     );
   }
 
-  if (boss.remainingHp === 0 && boss.status === 'ACTIVE') {
+  if ((Number(boss.remainingHp) || 0) <= 0) {
     await BossEvent.updateOne(
-      { _id: bossId, status: 'ACTIVE', remainingHp: 0 },
       {
-        $set: {
-          status: 'DEFEATED',
-          defeatedAt: now,
-          updatedAt: now
+        _id: bossId,
+        remainingHp: { $lte: 0 },
+        status: { $in: ['ACTIVE', 'DEFEATED'] }
+      },
+      [
+        {
+          $set: {
+            status: 'DEFEATED',
+            defeatedAt: { $ifNull: ['$defeatedAt', now] },
+            updatedAt: now
+          }
         }
-      }
+      ]
     );
   }
 

@@ -91,21 +91,28 @@ export async function advanceBossLifecycles(now = new Date()) {
     { $set: { status: 'ACTIVE', updatedAt: now } }
   );
 
-  // Stamp defeatedAt when missing, then flip status (two steps keep filters simple).
-  await BossEvent.updateMany(
-    {
-      status: 'ACTIVE',
-      remainingHp: { $lte: 0 },
-      defeatedAt: null
-    },
-    { $set: { defeatedAt: now, updatedAt: now } }
-  );
+  // Atomic: ACTIVE + HP<=0 → DEFEATED, preserving an existing defeatedAt stamp.
   const defeated = await BossEvent.updateMany(
     {
       status: 'ACTIVE',
       remainingHp: { $lte: 0 }
     },
-    { $set: { status: 'DEFEATED', updatedAt: now } }
+    [
+      {
+        $set: {
+          status: 'DEFEATED',
+          defeatedAt: { $ifNull: ['$defeatedAt', now] },
+          updatedAt: now
+        }
+      }
+    ]
+  );
+  await BossEvent.updateMany(
+    {
+      status: 'DEFEATED',
+      $or: [{ defeatedAt: null }, { defeatedAt: { $exists: false } }]
+    },
+    { $set: { defeatedAt: now, updatedAt: now } }
   );
 
   const ended = await BossEvent.updateMany(
