@@ -120,14 +120,14 @@ const userSchema = new mongoose.Schema({
   updatedAt: { type: Date, default: Date.now }
 });
 
-// Sparse unique: many users may omit walletAddress; non-null values must be unique.
-// Run backend/scripts/checkDuplicateWalletAddresses.js before enabling this index in prod.
+// Partial unique: only non-empty string walletAddress values must be unique.
+// null / missing / "" are not indexed. Run checkDuplicateWalletAddresses.js before deploy.
 userSchema.index(
   { walletAddress: 1 },
   {
-    name: 'walletAddress_sparse_unique',
+    name: 'walletAddress_partial_unique',
     unique: true,
-    sparse: true
+    partialFilterExpression: { walletAddress: { $type: 'string', $gt: '' } }
   }
 );
 

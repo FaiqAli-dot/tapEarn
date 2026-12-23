@@ -19,6 +19,7 @@ import {
 import {
   approveAndExecuteStarsRefund,
   clampSubscriptionAfterRefund,
+  handleReferralShareOnRefund,
   requestStarsRefund,
   voidPendingReferralShare
 } from '../src/services/starsRefundService.js';
@@ -192,11 +193,12 @@ describe('Stars renewals & duplicate subscription block', () => {
     );
   });
 
-  it('refuses a second auto-renew invoice while subscribed (409)', async () => {
+  it('refuses a second auto-renew invoice while active CONFIRMED auto-renew (409)', async () => {
     process.env.FEATURE_STARS_AUTO_RENEW = 'true';
+    const future = new Date(Date.now() + 86400000);
     await createUser('dup-1', {
       tonSubscriptionActive: true,
-      tonSubscriptionExpiresAt: new Date(Date.now() + 86400000),
+      tonSubscriptionExpiresAt: future,
       starsAutoRenewActive: true
     });
     await Payment.create({
@@ -209,6 +211,7 @@ describe('Stars renewals & duplicate subscription block', () => {
       starsAmount: 100,
       isAutoRenewInvoice: true,
       telegramPaymentChargeId: 'charge-dup-1',
+      telegramSubscriptionExpirationAt: future,
       confirmedAt: new Date()
     });
 
@@ -228,6 +231,68 @@ describe('Stars renewals & duplicate subscription block', () => {
       .set(auth('dup-1'));
     assert.equal(viaHttp.status, 409);
     assert.match(viaHttp.body.error, /already have an active auto-renewing/i);
+  });
+
+  it('does not block on stale PENDING, expired CONFIRMED, or refunded auto-renew rows', async () => {
+    process.env.FEATURE_STARS_AUTO_RENEW = 'true';
+    globalThis.fetch = async () => ({
+      json: async () => ({ ok: true, result: 'https://t.me/$invoice-ok' })
+    });
+
+    await createUser('stale-pending');
+    await Payment.create({
+      userId: 'stale-pending',
+      externalPaymentId: 'stars-pending-stale',
+      paymentKind: 'STARS_SUBSCRIPTION',
+      status: 'PENDING',
+      amount: 100,
+      currency: 'XTR',
+      starsAmount: 100,
+      isAutoRenewInvoice: true
+    });
+    assert.equal(await hasActiveAutoRenewSubscription('stale-pending'), false);
+    const okPending = await createStarsInvoice('stale-pending');
+    assert.ok(okPending.paymentId);
+
+    await createUser('expired-auto', {
+      tonSubscriptionActive: false,
+      tonSubscriptionExpiresAt: new Date(Date.now() - 1000)
+    });
+    await Payment.create({
+      userId: 'expired-auto',
+      externalPaymentId: 'stars-expired-auto',
+      paymentKind: 'STARS_SUBSCRIPTION',
+      status: 'CONFIRMED',
+      amount: 100,
+      currency: 'XTR',
+      starsAmount: 100,
+      isAutoRenewInvoice: true,
+      telegramPaymentChargeId: 'charge-expired-auto',
+      telegramSubscriptionExpirationAt: new Date(Date.now() - 60_000),
+      confirmedAt: new Date(Date.now() - 40 * 86400000)
+    });
+    assert.equal(await hasActiveAutoRenewSubscription('expired-auto'), false);
+    const okExpired = await createStarsInvoice('expired-auto');
+    assert.ok(okExpired.paymentId);
+
+    await createUser('refunded-auto');
+    await Payment.create({
+      userId: 'refunded-auto',
+      externalPaymentId: 'stars-refunded-auto',
+      paymentKind: 'STARS_SUBSCRIPTION',
+      status: 'REFUNDED',
+      amount: 100,
+      currency: 'XTR',
+      starsAmount: 100,
+      isAutoRenewInvoice: true,
+      telegramPaymentChargeId: 'charge-refunded-auto',
+      telegramSubscriptionExpirationAt: new Date(Date.now() + 86400000),
+      refundStatus: 'EXECUTED',
+      confirmedAt: new Date()
+    });
+    assert.equal(await hasActiveAutoRenewSubscription('refunded-auto'), false);
+    const okRefunded = await createStarsInvoice('refunded-auto');
+    assert.ok(okRefunded.paymentId);
   });
 
   it('allows manual non-recurring repurchase when auto-renew flag is off', async () => {
@@ -275,6 +340,8 @@ describe('Stars refunds clamp membership and void PENDING referral share', () =>
       confirmedAt: starts,
       subscriptionStartsAt: starts,
       subscriptionExpiresAt: ends,
+      entitlementStartsAt: starts,
+      entitlementEndsAt: ends,
       referrerId: 'ref-inv',
       referrerShareStars: 50,
       referrerShareStatus: 'PENDING'
@@ -292,7 +359,7 @@ describe('Stars refunds clamp membership and void PENDING referral share', () =>
     assert.ok(result.refundLog.some((e) => e.action === 'clamp_subscription'));
 
     const buyer = await User.findOne({ telegramId: 'ref-buyer' });
-    assert.ok(new Date(buyer.tonSubscriptionExpiresAt).getTime() < ends.getTime());
+    assert.ok(new Date(buyer.tonSubscriptionExpiresAt).getTime() <= now.getTime() + 1000);
 
     const settle = await request(app)
       .post(`/api/admin-panel/referral-payouts/${payment._id}/settle`)
@@ -310,30 +377,245 @@ describe('Stars refunds clamp membership and void PENDING referral share', () =>
     );
   });
 
-  it('clampSubscriptionAfterRefund subtracts remaining overlap only', () => {
-    const now = new Date('2026-06-15T00:00:00Z');
-    const user = {
+  it('refunding the second stacked charge preserves the first charge window', async () => {
+    const now = new Date();
+    const t0 = new Date(now.getTime() - 5 * 24 * 3600 * 1000);
+    const end1 = new Date(t0.getTime() + 30 * 24 * 3600 * 1000);
+    const end2 = new Date(end1.getTime() + 30 * 24 * 3600 * 1000);
+
+    await createUser('stack-buyer', {
       tonSubscriptionActive: true,
-      tonSubscriptionExpiresAt: new Date('2026-07-01T00:00:00Z'),
+      tonSubscriptionExpiresAt: end2
+    });
+
+    await Payment.create({
+      userId: 'stack-buyer',
+      externalPaymentId: 'stars-stack-1',
+      paymentKind: 'STARS_SUBSCRIPTION',
+      status: 'CONFIRMED',
+      amount: 100,
+      currency: 'XTR',
+      starsAmount: 100,
+      telegramPaymentChargeId: 'charge-stack-1',
+      confirmedAt: t0,
+      entitlementStartsAt: t0,
+      entitlementEndsAt: end1,
+      subscriptionStartsAt: t0,
+      subscriptionExpiresAt: end1
+    });
+
+    const pay2 = await Payment.create({
+      userId: 'stack-buyer',
+      externalPaymentId: 'stars-stack-2',
+      paymentKind: 'STARS_SUBSCRIPTION',
+      status: 'CONFIRMED',
+      amount: 100,
+      currency: 'XTR',
+      starsAmount: 100,
+      telegramPaymentChargeId: 'charge-stack-2',
+      confirmedAt: end1,
+      entitlementStartsAt: end1,
+      entitlementEndsAt: end2,
+      subscriptionStartsAt: end1,
+      subscriptionExpiresAt: end2,
+      refundStatus: 'NONE'
+    });
+
+    await requestStarsRefund(pay2._id, 'ops');
+    await approveAndExecuteStarsRefund(pay2._id, 'ops-admin', {
+      refundStarPaymentFn: async () => ({ ok: true })
+    });
+
+    const buyer = await User.findOne({ telegramId: 'stack-buyer' });
+    assert.equal(buyer.tonSubscriptionActive, true);
+    assert.equal(new Date(buyer.tonSubscriptionExpiresAt).getTime(), end1.getTime());
+  });
+
+  it('rejects approve when refundStatus is not REQUESTED', async () => {
+    await createUser('req-buyer', {
+      tonSubscriptionActive: true,
+      tonSubscriptionExpiresAt: new Date(Date.now() + 86400000)
+    });
+    const payment = await Payment.create({
+      userId: 'req-buyer',
+      externalPaymentId: 'stars-req-pre',
+      paymentKind: 'STARS_SUBSCRIPTION',
+      status: 'CONFIRMED',
+      amount: 100,
+      currency: 'XTR',
+      starsAmount: 100,
+      telegramPaymentChargeId: 'charge-req-pre',
+      confirmedAt: new Date(),
+      entitlementEndsAt: new Date(Date.now() + 86400000),
+      refundStatus: 'NONE'
+    });
+
+    await assert.rejects(
+      () =>
+        approveAndExecuteStarsRefund(payment._id, 'ops', {
+          refundStarPaymentFn: async () => ({ ok: true })
+        }),
+      (err) => err.status === 400 && /REQUESTED/i.test(err.message)
+    );
+  });
+
+  it('concurrent approve is safe; second call does not double-execute', async () => {
+    await createUser('conc-buyer', {
+      tonSubscriptionActive: true,
+      tonSubscriptionExpiresAt: new Date(Date.now() + 10 * 86400000)
+    });
+    const payment = await Payment.create({
+      userId: 'conc-buyer',
+      externalPaymentId: 'stars-conc-1',
+      paymentKind: 'STARS_SUBSCRIPTION',
+      status: 'CONFIRMED',
+      amount: 100,
+      currency: 'XTR',
+      starsAmount: 100,
+      telegramPaymentChargeId: 'charge-conc-1',
+      confirmedAt: new Date(),
+      entitlementStartsAt: new Date(),
+      entitlementEndsAt: new Date(Date.now() + 10 * 86400000),
+      refundStatus: 'REQUESTED',
+      refundRequestedAt: new Date()
+    });
+
+    let telegramCalls = 0;
+    const refundFn = async () => {
+      telegramCalls += 1;
+      await new Promise((r) => setTimeout(r, 40));
+      return { ok: true };
+    };
+
+    const [a, b] = await Promise.allSettled([
+      approveAndExecuteStarsRefund(payment._id, 'ops-a', { refundStarPaymentFn: refundFn }),
+      approveAndExecuteStarsRefund(payment._id, 'ops-b', { refundStarPaymentFn: refundFn })
+    ]);
+
+    const fulfilled = [a, b].filter((r) => r.status === 'fulfilled');
+    const rejected = [a, b].filter((r) => r.status === 'rejected');
+    // One atomic claim wins; the other either 409s mid-flight or returns the executed row.
+    assert.ok(fulfilled.length >= 1);
+    assert.equal(telegramCalls, 1);
+    assert.ok(fulfilled.every((r) => r.value.refundStatus === 'EXECUTED'));
+    if (rejected.length) {
+      assert.ok(
+        rejected.every(
+          (r) =>
+            r.reason?.status === 409 || /REQUESTED|in progress/i.test(r.reason?.message || '')
+        )
+      );
+    }
+  });
+
+  it('Telegram CHARGE_ALREADY_REFUNDED still clamps and voids PENDING share', async () => {
+    const ends = new Date(Date.now() + 20 * 86400000);
+    await createUser('already-buyer', {
+      tonSubscriptionActive: true,
+      tonSubscriptionExpiresAt: ends
+    });
+    const payment = await Payment.create({
+      userId: 'already-buyer',
+      externalPaymentId: 'stars-already-1',
+      paymentKind: 'STARS_SUBSCRIPTION',
+      status: 'CONFIRMED',
+      amount: 100,
+      currency: 'XTR',
+      starsAmount: 100,
+      telegramPaymentChargeId: 'charge-already-1',
+      confirmedAt: new Date(),
+      entitlementStartsAt: new Date(),
+      entitlementEndsAt: ends,
+      referrerShareStars: 50,
+      referrerShareStatus: 'PENDING',
+      refundStatus: 'REQUESTED',
+      refundRequestedAt: new Date()
+    });
+
+    const result = await approveAndExecuteStarsRefund(payment._id, 'ops', {
+      refundStarPaymentFn: async () => {
+        const err = new Error('CHARGE_ALREADY_REFUNDED: Payment already refunded');
+        throw err;
+      }
+    });
+
+    assert.equal(result.status, 'REFUNDED');
+    assert.equal(result.referrerShareStatus, 'VOIDED');
+    assert.ok(result.refundLog.some((e) => e.action === 'telegram_already_refunded'));
+    assert.ok(result.refundLog.some((e) => e.action === 'clamp_subscription'));
+  });
+
+  it('SETTLED referral share stays SETTLED and is flagged in refund log/response', async () => {
+    const ends = new Date(Date.now() + 15 * 86400000);
+    await createUser('settled-buyer', {
+      tonSubscriptionActive: true,
+      tonSubscriptionExpiresAt: ends
+    });
+    const payment = await Payment.create({
+      userId: 'settled-buyer',
+      externalPaymentId: 'stars-settled-share',
+      paymentKind: 'STARS_SUBSCRIPTION',
+      status: 'CONFIRMED',
+      amount: 100,
+      currency: 'XTR',
+      starsAmount: 100,
+      telegramPaymentChargeId: 'charge-settled-share',
+      confirmedAt: new Date(),
+      entitlementEndsAt: ends,
+      referrerShareStars: 50,
+      referrerShareStatus: 'SETTLED',
+      settlementTxHash: 'ton-tx-already-paid',
+      refundStatus: 'REQUESTED',
+      refundRequestedAt: new Date()
+    });
+
+    const result = await approveAndExecuteStarsRefund(payment._id, 'ops', {
+      refundStarPaymentFn: async () => ({ ok: true })
+    });
+
+    assert.equal(result.referrerShareStatus, 'SETTLED');
+    assert.equal(result.settledReferralWarning, true);
+    assert.ok(result.refundLog.some((e) => e.action === 'settled_referral_share_warning'));
+  });
+
+  it('clampSubscriptionAfterRefund with no remaining charges deactivates', async () => {
+    const now = new Date();
+    const user = await createUser('clamp-solo', {
+      tonSubscriptionActive: true,
+      tonSubscriptionExpiresAt: new Date(now.getTime() + 10 * 86400000),
       starsAutoRenewActive: true
-    };
-    const payment = {
-      subscriptionStartsAt: new Date('2026-06-01T00:00:00Z'),
-      subscriptionExpiresAt: new Date('2026-07-01T00:00:00Z')
-    };
-    const { clampedMs } = clampSubscriptionAfterRefund(user, payment, now);
-    assert.ok(clampedMs > 0);
+    });
+    const payment = await Payment.create({
+      userId: 'clamp-solo',
+      externalPaymentId: 'stars-clamp-solo',
+      paymentKind: 'STARS_SUBSCRIPTION',
+      status: 'CONFIRMED',
+      amount: 100,
+      currency: 'XTR',
+      starsAmount: 100,
+      telegramPaymentChargeId: 'charge-clamp-solo',
+      entitlementEndsAt: new Date(now.getTime() + 10 * 86400000)
+    });
+
+    const { clampedMs } = await clampSubscriptionAfterRefund(user, payment, now);
+    assert.ok(clampedMs >= 0);
     assert.equal(user.tonSubscriptionActive, false);
   });
 
-  it('voidPendingReferralShare is a no-op for SETTLED', () => {
+  it('voidPendingReferralShare is a no-op for SETTLED (warns via handleReferralShareOnRefund)', () => {
     const payment = {
       referrerShareStatus: 'SETTLED',
       referrerShareStars: 50,
+      settlementTxHash: 'abc',
       refundLog: []
     };
     assert.equal(voidPendingReferralShare(payment, 'x'), false);
     assert.equal(payment.referrerShareStatus, 'SETTLED');
+    const handled = handleReferralShareOnRefund(
+      { ...payment, refundLog: [] },
+      'x'
+    );
+    assert.equal(handled.settledWarning, true);
   });
 });
 
@@ -485,16 +767,18 @@ describe('Referral velocity limits', () => {
   });
 });
 
-describe('walletAddress sparse unique', () => {
-  it('rejects a second user saving the same non-null walletAddress', async () => {
+describe('walletAddress partial unique', () => {
+  it('rejects duplicate non-empty walletAddress; allows null and empty', async () => {
     await createUser('w1', { walletAddress: 'EQSameWallet123', walletVerified: true });
     await assert.rejects(
       () => createUser('w2', { walletAddress: 'EQSameWallet123', walletVerified: true }),
       (err) => err.code === 11000
     );
-    // Multiple users without walletAddress still OK
     await createUser('w3');
     await createUser('w4');
+    await createUser('w5', { walletAddress: '' });
+    await createUser('w6', { walletAddress: '' });
+    await createUser('w7', { walletAddress: null });
   });
 });
 

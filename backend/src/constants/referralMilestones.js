@@ -1,8 +1,8 @@
-/** One-time YP milestones for active invitees (not raw signups). */
+/** One-time YP milestones for active invitees (not raw signups). YP-only. */
 export const REFERRAL_ACTIVE_MILESTONES = [
-  { count: 1, ypReward: 500, xpReward: 25 },
-  { count: 5, ypReward: 1500, xpReward: 75 },
-  { count: 10, ypReward: 3000, xpReward: 150 }
+  { count: 1, ypReward: 500 },
+  { count: 5, ypReward: 1500 },
+  { count: 10, ypReward: 3000 }
 ];
 
 /** Invitee becomes "active" for the referrer when either threshold is met. */

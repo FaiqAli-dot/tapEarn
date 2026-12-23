@@ -72,6 +72,12 @@ const paymentSchema = new mongoose.Schema({
   /** Subscription period granted after CONFIRMED (ms epoch bounds). */
   subscriptionStartsAt: { type: Date, default: null },
   subscriptionExpiresAt: { type: Date, default: null },
+  /**
+   * Per-charge entitlement window (not cumulative user expiry).
+   * start = max(now, previous user expiry); end = start+duration or Telegram expiry.
+   */
+  entitlementStartsAt: { type: Date, default: null },
+  entitlementEndsAt: { type: Date, default: null },
   settlementNotes: { type: String, default: null },
   reconciliationAttempts: { type: Number, default: 0 },
 
@@ -102,7 +108,7 @@ const paymentSchema = new mongoose.Schema({
 
   refundStatus: {
     type: String,
-    enum: ['NONE', 'REQUESTED', 'APPROVED', 'REJECTED', 'EXECUTED'],
+    enum: ['NONE', 'REQUESTED', 'PROCESSING', 'APPROVED', 'REJECTED', 'EXECUTED'],
     default: 'NONE'
   },
   refundRequestedAt: { type: Date, default: null },

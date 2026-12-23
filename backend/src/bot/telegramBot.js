@@ -141,7 +141,7 @@ export function startTelegramBot() {
           '',
           'To request a refund:',
           '1. Reply here with your Telegram user id and approximate purchase time.',
-          '2. An admin reviews the request (FEATURE_STARS_REFUND).',
+          '2. An admin reviews the request.',
           '3. Approved refunds use Telegram refundStarPayment and revoke remaining days for that charge.',
           '',
           'YP (YORZA Points) are closed-loop in-app score only — not cash and not refundable as Stars.',

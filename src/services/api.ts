@@ -138,6 +138,8 @@ export interface AdminStarsRefund {
   confirmedAt: string | null;
   subscriptionStartsAt: string | null;
   subscriptionExpiresAt: string | null;
+  entitlementStartsAt?: string | null;
+  entitlementEndsAt?: string | null;
   referrerShareStars: number;
   referrerShareStatus: string;
   refundStatus: string;
@@ -146,6 +148,7 @@ export interface AdminStarsRefund {
   refundApprovedBy: string | null;
   refundExecutedAt: string | null;
   refundLog: Array<{ action: string; actor: string | null; detail?: string; at: string }>;
+  settledReferralWarning?: boolean;
   isAutoRenewInvoice: boolean;
   isRecurring: boolean;
 }

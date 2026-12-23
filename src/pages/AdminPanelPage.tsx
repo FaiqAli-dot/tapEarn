@@ -917,6 +917,13 @@ const AdminPanelPage: React.FC = () => {
                         Share: {r.referrerShareStars} ({r.referrerShareStatus}) · charge{' '}
                         <span className="font-mono">{r.telegramPaymentChargeId || '—'}</span>
                       </p>
+                      {(r.settledReferralWarning ||
+                        r.refundLog?.some((e) => e.action === 'settled_referral_share_warning')) && (
+                        <p className="text-xs text-amber-300 border border-amber-400/40 bg-amber-400/10 px-2 py-1 mt-1">
+                          Warning: referral TON share was already SETTLED for this charge. Do not
+                          assume the Stars refund clawed back that payout.
+                        </p>
+                      )}
                     </div>
                     <div className="flex flex-wrap gap-2 shrink-0">
                       {r.status === 'CONFIRMED' &&

@@ -150,7 +150,7 @@ const DailyEarnUpgradesScreen: React.FC<DailyEarnUpgradesScreenProps> = ({
     if (campaign.url) openLink(campaign.url)
     hapticFeedback('light')
     const confirmed = await showConfirm(
-      'Open the sponsored post, then confirm you have viewed it to claim your reward.'
+      'Open the campaign link, then confirm you have viewed it.'
     )
     if (confirmed) await completeCampaign(campaign._id)
   }

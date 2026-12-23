@@ -1,7 +1,7 @@
 import Payment from '../models/Payment.js';
 import User from '../models/User.js';
 import { isFeatureEnabled } from '../config/featureFlags.js';
-import { isSubscriptionActive, starsPrice, STARS_SUBSCRIPTION_DAYS } from './subscriptionPerk.js';
+import { starsPrice, STARS_SUBSCRIPTION_DAYS } from './subscriptionPerk.js';
 
 const DURATION_MS = STARS_SUBSCRIPTION_DAYS * 24 * 60 * 60 * 1000;
 /** Telegram Bot API: only allowed Stars subscription period (30 days). */
@@ -14,19 +14,18 @@ function httpError(message, status) {
 }
 
 /**
- * True when the user already has an active Telegram auto-renew membership
- * (confirmed auto-renew invoice that still grants access).
+ * True when the user has a CONFIRMED (non-refunded) auto-renew charge whose
+ * telegramSubscriptionExpirationAt is still in the future.
+ * Stale PENDING / expired / refunded rows do not block a new invoice.
  */
 export async function hasActiveAutoRenewSubscription(telegramId, now = new Date()) {
-  const user = await User.findOne({ telegramId: String(telegramId) });
-  if (!user || !isSubscriptionActive(user, now)) return false;
-
   const activeAuto = await Payment.findOne({
     userId: String(telegramId),
     paymentKind: 'STARS_SUBSCRIPTION',
     isAutoRenewInvoice: true,
-    status: { $in: ['CONFIRMED', 'PENDING'] }
-  }).sort({ confirmedAt: -1, createdAt: -1 });
+    status: 'CONFIRMED',
+    telegramSubscriptionExpirationAt: { $gt: now }
+  }).sort({ telegramSubscriptionExpirationAt: -1, confirmedAt: -1 });
 
   return Boolean(activeAuto);
 }
@@ -128,18 +127,36 @@ export async function reviewStarsPreCheckout(query) {
   return { ok: false, errorMessage: 'This invoice is no longer valid' };
 }
 
-function resolveExpiry(user, successfulPayment, now) {
-  const telegramExp = successfulPayment.subscription_expiration_date
-    ? new Date(Number(successfulPayment.subscription_expiration_date) * 1000)
-    : null;
-  if (telegramExp && !Number.isNaN(telegramExp.getTime())) {
-    return telegramExp;
-  }
-  const currentExpiry = user.tonSubscriptionExpiresAt
+/**
+ * Per-charge entitlement window + cumulative user expiry.
+ * start = max(now, previous user expiry);
+ * end = telegramSubscriptionExpirationAt when present, else start + 30d.
+ */
+export function resolveEntitlementWindow(user, successfulPayment, now = new Date()) {
+  const previousExpiry = user?.tonSubscriptionExpiresAt
     ? new Date(user.tonSubscriptionExpiresAt)
     : null;
-  const base = currentExpiry && currentExpiry > now ? currentExpiry : now;
-  return new Date(base.getTime() + DURATION_MS);
+  const entitlementStartsAt =
+    previousExpiry && previousExpiry.getTime() > now.getTime() ? previousExpiry : now;
+
+  const telegramExp = successfulPayment?.subscription_expiration_date
+    ? new Date(Number(successfulPayment.subscription_expiration_date) * 1000)
+    : null;
+
+  let entitlementEndsAt;
+  if (telegramExp && !Number.isNaN(telegramExp.getTime())) {
+    entitlementEndsAt = telegramExp;
+  } else {
+    entitlementEndsAt = new Date(entitlementStartsAt.getTime() + DURATION_MS);
+  }
+
+  // Cumulative user expiry is the later of previous expiry and this charge's end.
+  const userExpiresAt =
+    previousExpiry && previousExpiry.getTime() > entitlementEndsAt.getTime()
+      ? previousExpiry
+      : entitlementEndsAt;
+
+  return { entitlementStartsAt, entitlementEndsAt, userExpiresAt, telegramExp };
 }
 
 async function applyFirstMonthReferralShare(user, payment) {
@@ -191,10 +208,11 @@ export async function confirmStarsPayment(successfulPayment, fromId) {
   const now = new Date();
   const isRecurring = Boolean(successfulPayment.is_recurring);
   const isFirstRecurring = Boolean(successfulPayment.is_first_recurring);
-  const expires = resolveExpiry(user, successfulPayment, now);
-  const telegramExp = successfulPayment.subscription_expiration_date
-    ? new Date(Number(successfulPayment.subscription_expiration_date) * 1000)
-    : null;
+  const { entitlementStartsAt, entitlementEndsAt, userExpiresAt, telegramExp } =
+    resolveEntitlementWindow(user, successfulPayment, now);
+
+  // For auto-renew 409 checks, always persist an expiration timestamp.
+  const telegramSubscriptionExpirationAt = telegramExp || entitlementEndsAt;
 
   // Renewal: original invoice row already CONFIRMED — create a new ledger row.
   const isRenewalCharge =
@@ -220,8 +238,10 @@ export async function confirmStarsPayment(successfulPayment, fromId) {
       telegramPaymentChargeId: chargeId,
       confirmedAt: now,
       subscriptionStartsAt: now,
-      subscriptionExpiresAt: expires,
-      telegramSubscriptionExpirationAt: telegramExp,
+      subscriptionExpiresAt: userExpiresAt,
+      entitlementStartsAt,
+      entitlementEndsAt,
+      telegramSubscriptionExpirationAt,
       referrerShareStars: 0,
       referrerShareStatus: 'NONE',
       isFirstPayment: false
@@ -235,15 +255,17 @@ export async function confirmStarsPayment(successfulPayment, fromId) {
     payment.telegramPaymentChargeId = chargeId;
     payment.confirmedAt = now;
     payment.subscriptionStartsAt = now;
-    payment.subscriptionExpiresAt = expires;
-    payment.telegramSubscriptionExpirationAt = telegramExp;
+    payment.subscriptionExpiresAt = userExpiresAt;
+    payment.entitlementStartsAt = entitlementStartsAt;
+    payment.entitlementEndsAt = entitlementEndsAt;
+    payment.telegramSubscriptionExpirationAt = telegramSubscriptionExpirationAt;
     payment.isRecurring = isRecurring || Boolean(payment.isAutoRenewInvoice);
     payment.isFirstRecurring =
       isFirstRecurring || (Boolean(payment.isAutoRenewInvoice) && !isRecurring);
   }
 
   user.tonSubscriptionActive = true;
-  user.tonSubscriptionExpiresAt = expires;
+  user.tonSubscriptionExpiresAt = userExpiresAt;
   if (!user.tonSubscriptionActivatedAt) user.tonSubscriptionActivatedAt = now;
   user.tonSubscriptionLastPaymentId = payment._id;
   if (payment.isAutoRenewInvoice || payment.isRecurring) {

@@ -50,6 +50,13 @@ export function useStarsCheckout(onConfirmed: () => void | Promise<void>) {
       }
       showAlert('Telegram has not confirmed this payment yet. Perks stay off until it does.')
     } catch (error: any) {
+      if (error?.status === 409) {
+        showAlert(
+          error?.message ||
+            'You already have an active auto-renewing membership. Cancel it in Telegram Stars settings or wait until it expires before starting a new one.'
+        )
+        return
+      }
       showAlert(error?.message || 'Could not start Stars checkout')
     } finally {
       setBusy(false)
