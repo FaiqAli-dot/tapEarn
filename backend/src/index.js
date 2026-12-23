@@ -5,6 +5,10 @@ import { assertProductionGuardrails } from './config/productionGuardrails.js';
 import { createApp } from './app.js';
 import { startTelegramBot, stopTelegramBot } from './bot/telegramBot.js';
 import { bootstrapAdminPanelUser } from './services/adminPanelService.js';
+import {
+  startSeasonRolloverScheduler,
+  stopSeasonRolloverScheduler
+} from './services/seasonRolloverService.js';
 
 dotenv.config();
 
@@ -29,11 +33,16 @@ async function start() {
     console.log(`🚀 TapEarn Backend Server running on port ${PORT}`);
     console.log(`🌐 Environment: ${process.env.NODE_ENV || 'development'}`);
     startTelegramBot();
+    const rollover = startSeasonRolloverScheduler();
+    if (rollover.started) {
+      console.log(`🏆 Weekly leagues rollover scheduler on (${rollover.intervalMs}ms)`);
+    }
   });
 
   const shutdown = async () => {
     console.log('Shutting down gracefully...');
     try {
+      stopSeasonRolloverScheduler();
       stopTelegramBot();
       await mongoose.connection.close();
       await stopMemoryMongo();

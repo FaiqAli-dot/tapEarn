@@ -1,6 +1,7 @@
 import Campaign from '../models/Campaign.js';
 import CampaignCompletion from '../models/CampaignCompletion.js';
 import { isFeatureEnabled } from '../config/featureFlags.js';
+import { POINT_SOURCES } from '../constants/leagues.js';
 import { awardPoints } from './pointsService.js';
 import { awardXp } from './xpService.js';
 import { onCampaignCompleted, onPointsEarned } from './questService.js';
@@ -148,7 +149,8 @@ export async function completeCampaign(userId, campaignId) {
 
   const pointsResult = await awardPoints(userId, campaign.rewardPoints, pointType, {
     referenceId: String(campaign._id),
-    description: `Campaign: ${campaign.title}`
+    description: `Campaign: ${campaign.title}`,
+    source: POINT_SOURCES.CAMPAIGN
   });
 
   const campaignXp = campaign.rewardPoints >= 500 ? 100 : 50;

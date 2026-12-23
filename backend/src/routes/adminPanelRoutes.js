@@ -12,6 +12,7 @@ import {
   adminRejectStarsRefund,
   adminApproveStarsRefund
 } from '../controllers/adminPanelController.js';
+import { triggerSeasonRollover } from '../controllers/leagueController.js';
 
 const router = express.Router();
 
@@ -51,6 +52,13 @@ router.post(
   requireAuth,
   requireAdminPanel,
   adminApproveStarsRefund
+);
+
+router.post(
+  '/season-rollover',
+  requireAuth,
+  requireAdminPanel,
+  triggerSeasonRollover
 );
 
 export default router;

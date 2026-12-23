@@ -1,5 +1,6 @@
 import User from '../models/User.js';
 import XpTransaction from '../models/XpTransaction.js';
+import { POINT_SOURCES } from '../constants/leagues.js';
 import { awardPoints } from './pointsService.js';
 import { maybeCreditActiveReferral } from './referralMilestoneService.js';
 
@@ -107,7 +108,8 @@ export async function awardXp(userId, amount, source, options = {}) {
       if (ypReward > 0) {
         const result = await awardPoints(userId, ypReward, 'LEVEL_REWARD', {
           referenceId: `level-${lvl}`,
-          description: `Level ${lvl} reward`
+          description: `Level ${lvl} reward`,
+          source: POINT_SOURCES.LEVEL_REWARD
         });
         levelUpRewards.push({
           level: lvl,

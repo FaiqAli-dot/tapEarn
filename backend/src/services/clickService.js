@@ -1,4 +1,5 @@
 import User from '../models/User.js';
+import { POINT_SOURCES } from '../constants/leagues.js';
 import { awardPoints } from './pointsService.js';
 import { onTaps, onPointsEarned } from './questService.js';
 import { maybeCreditActiveReferral } from './referralMilestoneService.js';
@@ -81,7 +82,8 @@ export async function processSingleTap(telegramId) {
 
   const result = await awardPoints(telegramId, pointsEarned, 'CLICK', {
     referenceId: `tap-${user.totalTaps}`,
-    description: 'Single tap'
+    description: 'Single tap',
+    source: POINT_SOURCES.TAP
   });
 
   await onTaps(telegramId, 1);
@@ -152,7 +154,8 @@ export async function processTapBatch(telegramId, requestedTapCount) {
 
   await awardPoints(telegramId, pointsEarned, 'CLICK', {
     referenceId: `sync-${startTaps + 1}-${tapCount}`,
-    description: `Synced ${tapCount} taps`
+    description: `Synced ${tapCount} taps`,
+    source: POINT_SOURCES.TAP
   });
 
   await onTaps(telegramId, tapCount);

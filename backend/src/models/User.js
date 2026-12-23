@@ -112,6 +112,16 @@ const userSchema = new mongoose.Schema({
   /** Stars auto-renew membership tracking (Telegram subscription_period invoices). */
   starsAutoRenewActive: { type: Boolean, default: false },
   starsLastTelegramChargeId: { type: String, default: null },
+
+  /** Weekly leagues: starting tier for the next/current season (optional, default Bronze). */
+  currentLeagueTier: {
+    type: String,
+    enum: ['BRONZE', 'SILVER', 'GOLD', 'PLATINUM', 'DIAMOND'],
+    default: 'BRONZE'
+  },
+  /** Cosmetic rewards from seasons (optional arrays; safe defaults). */
+  earnedBadges: { type: [String], default: [] },
+  earnedFrames: { type: [String], default: [] },
   
   // Timestamps
   lastDailyReward: Date,

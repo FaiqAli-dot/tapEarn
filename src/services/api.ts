@@ -5,6 +5,8 @@ import type {
   LeaderboardEntry,
   LeaderboardMyRank,
   LeaderboardType,
+  LeagueCurrentData,
+  LeagueHistoryEntry,
   PointHistoryEntry,
 } from '../types/game';
 
@@ -516,6 +518,36 @@ class ApiService {
       `/users/point-history?limit=${encodeURIComponent(String(limit))}`
     );
     return result.data;
+  }
+
+  async getCurrentLeague(): Promise<LeagueCurrentData> {
+    try {
+      const result = await this.request('/leagues/current');
+      return result.data as LeagueCurrentData;
+    } catch (error: any) {
+      if (error?.status === 503) {
+        return { enabled: false, feature: 'FEATURE_WEEKLY_LEAGUES' };
+      }
+      throw error;
+    }
+  }
+
+  async getLeagueHistory(limit = 20): Promise<{
+    enabled: boolean
+    entries: LeagueHistoryEntry[]
+    feature?: string
+  }> {
+    try {
+      const result = await this.request(
+        `/leagues/history?limit=${encodeURIComponent(String(limit))}`
+      );
+      return result.data;
+    } catch (error: any) {
+      if (error?.status === 503) {
+        return { enabled: false, feature: 'FEATURE_WEEKLY_LEAGUES', entries: [] };
+      }
+      throw error;
+    }
   }
 
   async adminPanelLogin(username: string, password: string) {

@@ -31,9 +31,11 @@ const POINT_LABELS: Record<string, string> = {
   VIDEO: 'Campaign',
   SPONSORED_TASK: 'Campaign',
   REFERRAL: 'Invite',
+  REFERRAL_MILESTONE: 'Invite milestone',
   STREAK_MILESTONE: 'Streak',
   LIFETIME_MILESTONE: 'Milestone',
   LEVEL_REWARD: 'Level',
+  SEASON_REWARD: 'League season',
 }
 
 const ProfileScreen: React.FC<ProfileScreenProps> = ({ gameState, onSubscribe, subscribeBusy }) => {

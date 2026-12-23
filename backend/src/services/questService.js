@@ -1,4 +1,5 @@
 import User from '../models/User.js';
+import { POINT_SOURCES } from '../constants/leagues.js';
 import { getUtcDateString } from '../utils/dateUtils.js';
 import { awardPoints } from './pointsService.js';
 import { awardXp } from './xpService.js';
@@ -241,7 +242,8 @@ export async function claimQuest(userId, questId) {
 
   const ypResult = await awardPoints(userId, quest.ypReward, 'QUEST_REWARD', {
     referenceId: `quest-${questId}-${today}`,
-    description: `Daily quest: ${quest.title}`
+    description: `Daily quest: ${quest.title}`,
+    source: POINT_SOURCES.QUEST
   });
 
   const xpResult = await awardXp(userId, quest.xpReward, 'QUEST', {
@@ -293,7 +295,8 @@ export async function claimAllPrimaryBonus(userId) {
 
   const ypResult = await awardPoints(userId, ALL_PRIMARY_BONUS.ypReward, 'QUEST_BONUS', {
     referenceId: `all-primary-${today}`,
-    description: 'All primary daily quests bonus'
+    description: 'All primary daily quests bonus',
+    source: POINT_SOURCES.QUEST
   });
 
   const xpResult = await awardXp(userId, ALL_PRIMARY_BONUS.xpReward, 'QUEST_BONUS', {

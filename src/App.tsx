@@ -8,6 +8,7 @@ import ProfileScreen from './screens/ProfileScreen'
 import ConnectWalletScreen from './screens/ConnectWalletScreen'
 import InviteFriendsScreen from './screens/InviteFriendsScreen'
 import LeaderboardScreen from './screens/LeaderboardScreen'
+import LeaguesScreen from './screens/LeaguesScreen'
 import VideoCodeAdmin from './components/VideoCodeAdmin'
 import ProtectedAdminRoute from './components/ProtectedAdminRoute'
 import MarketingHomePage from './pages/MarketingHomePage'
@@ -240,6 +241,19 @@ function MiniAppShell() {
                     onSubscribe={startSubscribe}
                     subscribeBusy={subscribeBusy}
                   />
+                </motion.div>
+              }
+            />
+            <Route
+              path="/leagues"
+              element={
+                <motion.div
+                  initial={{ opacity: 0, y: 20 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -20 }}
+                  transition={{ duration: 0.3 }}
+                >
+                  <LeaguesScreen />
                 </motion.div>
               }
             />

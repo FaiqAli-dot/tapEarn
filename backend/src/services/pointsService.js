@@ -1,13 +1,17 @@
 import User from '../models/User.js';
 import PointTransaction from '../models/PointTransaction.js';
 import { checkLifetimeMilestones } from './milestoneService.js';
+import { addSeasonScore } from './seasonService.js';
 
 /**
  * Centralized, auditable points awarding.
  * Idempotent when referenceId is provided.
+ *
+ * options.source — explicit season attribution tag (see POINT_SOURCES).
+ * Only TAP and QUEST increment weekly league season score when the feature is on.
  */
 export async function awardPoints(userId, amount, type, options = {}) {
-  const { referenceId = null, description = '' } = options;
+  const { referenceId = null, description = '', source = null } = options;
 
   if (!amount || amount <= 0) {
     throw new Error('Points amount must be positive');
@@ -59,6 +63,16 @@ export async function awardPoints(userId, amount, type, options = {}) {
   }
 
   await user.save();
+
+  // Season score: tapping & quest YP only. Never trust client; server source tag required.
+  // Failures here must not roll back the YP grant — log and continue.
+  if (source) {
+    try {
+      await addSeasonScore(userId, amount, source);
+    } catch (err) {
+      console.error('Season score update failed:', err?.message || err);
+    }
+  }
 
   let milestones = [];
   if (type !== 'LIFETIME_MILESTONE') {

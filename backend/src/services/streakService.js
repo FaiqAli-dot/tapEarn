@@ -1,4 +1,5 @@
 import User from '../models/User.js';
+import { POINT_SOURCES } from '../constants/leagues.js';
 import { awardPoints } from './pointsService.js';
 import {
   getUtcDateString,
@@ -68,7 +69,8 @@ export async function checkStreakMilestones(userId) {
 
     const result = await awardPoints(userId, milestone.ypReward, 'STREAK_MILESTONE', {
       referenceId: `streak-${milestone.days}`,
-      description: `${milestone.days}-day streak milestone`
+      description: `${milestone.days}-day streak milestone`,
+      source: POINT_SOURCES.STREAK_MILESTONE
     });
 
     if (!result.duplicate) {

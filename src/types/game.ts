@@ -173,6 +173,78 @@ export interface PointHistoryEntry {
   createdAt: string
 }
 
+export type LeagueTier = 'BRONZE' | 'SILVER' | 'GOLD' | 'PLATINUM' | 'DIAMOND'
+
+export type SeasonOutcome = 'PROMOTED' | 'STAYED' | 'RELEGATED'
+
+export interface LeagueStanding {
+  rank: number
+  userId: string
+  displayName: string
+  score: number
+  isMe: boolean
+  isMember: boolean
+  badge: string | null
+  frame: string | null
+  inPromotionZone: boolean
+  inRelegationZone: boolean
+}
+
+export interface LastSeasonResult {
+  seasonKey: string
+  tier: LeagueTier
+  rank: number
+  score: number
+  outcome: SeasonOutcome | null
+  rewardYp: number
+  rewardBadge: string | null
+  rewardFrame: string | null
+  isMemberCosmetic: boolean
+}
+
+export interface LeagueCurrentData {
+  enabled: boolean
+  feature?: string
+  season?: {
+    id: string
+    seasonKey: string
+    startsAt: string
+    endsAt: string
+    remainingMs: number
+    status: string
+  }
+  me?: {
+    tier: LeagueTier
+    cohortIndex: number
+    score: number
+    rank: number | null
+    currentLeagueTier: LeagueTier
+  }
+  zones?: {
+    promoteCount: number
+    relegateCount: number
+    cohortSize: number
+    promotionHidden: boolean
+    relegationHidden: boolean
+  }
+  standings?: LeagueStanding[]
+  lastSeasonResult?: LastSeasonResult | null
+}
+
+export interface LeagueHistoryEntry {
+  seasonKey: string
+  seasonId: string
+  tier: LeagueTier
+  cohortIndex: number
+  rank: number
+  score: number
+  outcome: SeasonOutcome | null
+  rewardYp: number
+  rewardBadge: string | null
+  rewardFrame: string | null
+  isMemberCosmetic: boolean
+}
+
 export type CampaignType = 'VIDEO' | 'SPONSORED_POST'
 
 export interface Campaign {
