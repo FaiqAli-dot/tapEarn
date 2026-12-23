@@ -13,7 +13,8 @@ export const POINT_TYPES = [
   'LEVEL_REWARD',
   'STREAK_MILESTONE',
   'LIFETIME_MILESTONE',
-  'SEASON_REWARD'
+  'SEASON_REWARD',
+  'BOSS_REWARD'
 ];
 
 const pointTransactionSchema = new mongoose.Schema({

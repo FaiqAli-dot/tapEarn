@@ -175,6 +175,90 @@ export interface PointHistoryEntry {
 
 export type LeagueTier = 'BRONZE' | 'SILVER' | 'GOLD' | 'PLATINUM' | 'DIAMOND'
 
+export type BossStatus = 'SCHEDULED' | 'ACTIVE' | 'DEFEATED' | 'ENDED' | 'CANCELED'
+
+export interface BossMilestoneView {
+  percent: number
+  ypReward: number
+  reached: boolean
+  reachedAt: string | null
+  settled: boolean
+  settledAt: string | null
+}
+
+export interface BossCompactState {
+  id: string
+  name: string
+  status: BossStatus
+  maxHp: number
+  remainingHp: number
+  dealtHp: number
+  progressPercent: number
+  myContribution: number
+  minContribution: number
+  qualifiesForRewards: boolean
+  startsAt: string
+  endsAt: string
+  remainingMs: number
+  milestones: BossMilestoneView[]
+  description?: string
+  myRank?: number | null
+  myRewardsEarned?: {
+    milestonePercents: number[]
+    topRewardGranted: boolean
+    rewardBadge: string | null
+    rewardFrame: string | null
+  }
+  topContributorRewards?: Array<{
+    band: string
+    badge: string | null
+    frame: string | null
+  }>
+  defeatedAt?: string | null
+  settledAt?: string | null
+}
+
+export interface BossLeaderboardEntry {
+  rank: number
+  displayName: string
+  damage: number
+  isMe: boolean
+  badge: string | null
+  frame: string | null
+}
+
+export interface BossLeaderboardData {
+  bossEventId: string
+  name: string
+  status: BossStatus
+  minContribution: number
+  totalQualified: number
+  entries: BossLeaderboardEntry[]
+  me: BossLeaderboardEntry | null
+}
+
+export interface AdminBossEvent {
+  _id: string
+  name: string
+  description?: string
+  maxHp: number
+  remainingHp: number
+  startsAt: string
+  endsAt: string
+  minContribution: number
+  status: BossStatus
+  milestones?: BossMilestoneView[] | Array<{
+    percent: number
+    ypReward: number
+    reachedAt?: string | null
+    settledAt?: string | null
+  }>
+  defeatedAt?: string | null
+  settledAt?: string | null
+  canceledAt?: string | null
+  createdBy?: string | null
+}
+
 export type SeasonOutcome = 'PROMOTED' | 'STAYED' | 'RELEGATED'
 
 export interface LeagueStanding {

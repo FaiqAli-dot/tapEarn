@@ -48,6 +48,9 @@ function MiniAppShell() {
 
   const {
     gameState,
+    bossState,
+    setBossState,
+    refreshBossState,
     loadGameState,
     tap,
     completeDailyTask,
@@ -137,6 +140,7 @@ function MiniAppShell() {
 
         const gameStateResult = await apiService.getGameState()
         loadGameState(gameStateResult.data)
+        await refreshBossState()
       } catch (error: any) {
         console.error('Failed to initialize game:', error)
         setAuthError(error?.message || 'Failed to authenticate with the server.')
@@ -205,7 +209,12 @@ function MiniAppShell() {
                   exit={{ opacity: 0, y: -20 }}
                   transition={{ duration: 0.3 }}
                 >
-                  <HomeScreen gameState={gameState} onTap={tap} />
+                  <HomeScreen
+                    gameState={gameState}
+                    onTap={tap}
+                    bossState={bossState}
+                    onBossUpdate={setBossState}
+                  />
                 </motion.div>
               }
             />

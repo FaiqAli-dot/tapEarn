@@ -1,4 +1,7 @@
 import type {
+  AdminBossEvent,
+  BossCompactState,
+  BossLeaderboardData,
   Campaign,
   CampaignType,
   EngagementData,
@@ -548,6 +551,71 @@ class ApiService {
       }
       throw error;
     }
+  }
+
+  async getCurrentBoss(): Promise<{
+    enabled: boolean
+    feature?: string
+    boss: BossCompactState | null
+  }> {
+    try {
+      const result = await this.request('/boss/current');
+      return result.data;
+    } catch (error: any) {
+      if (error?.status === 503) {
+        return { enabled: false, feature: 'FEATURE_BOSS_EVENTS', boss: null };
+      }
+      throw error;
+    }
+  }
+
+  async getBossLeaderboard(
+    bossEventId: string,
+    limit = 20
+  ): Promise<BossLeaderboardData> {
+    const result = await this.request(
+      `/boss/${encodeURIComponent(bossEventId)}/leaderboard?limit=${encodeURIComponent(String(limit))}`
+    );
+    return result.data;
+  }
+
+  async adminListBossEvents(): Promise<AdminBossEvent[]> {
+    const result = await this.request('/admin-panel/boss-events', {}, 'admin-panel');
+    return result.data;
+  }
+
+  async adminCreateBossEvent(payload: {
+    name: string
+    description?: string
+    maxHp: number
+    startsAt: string
+    endsAt: string
+    minContribution?: number
+    milestoneYp?: Record<number, number>
+  }): Promise<AdminBossEvent> {
+    const result = await this.request(
+      '/admin-panel/boss-events',
+      { method: 'POST', body: JSON.stringify(payload) },
+      'admin-panel'
+    );
+    return result.data;
+  }
+
+  async adminCancelBossEvent(id: string): Promise<AdminBossEvent> {
+    const result = await this.request(
+      `/admin-panel/boss-events/${encodeURIComponent(id)}/cancel`,
+      { method: 'POST', body: JSON.stringify({}) },
+      'admin-panel'
+    );
+    return result.data;
+  }
+
+  async adminSettleBossEvent(id: string) {
+    return this.request(
+      `/admin-panel/boss-events/${encodeURIComponent(id)}/settle`,
+      { method: 'POST', body: JSON.stringify({}) },
+      'admin-panel'
+    );
   }
 
   async adminPanelLogin(username: string, password: string) {

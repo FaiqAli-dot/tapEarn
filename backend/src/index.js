@@ -9,6 +9,10 @@ import {
   startSeasonRolloverScheduler,
   stopSeasonRolloverScheduler
 } from './services/seasonRolloverService.js';
+import {
+  startBossSettlementScheduler,
+  stopBossSettlementScheduler
+} from './services/bossSettlementService.js';
 
 dotenv.config();
 
@@ -37,11 +41,16 @@ async function start() {
     if (rollover.started) {
       console.log(`🏆 Weekly leagues rollover scheduler on (${rollover.intervalMs}ms)`);
     }
+    const bosses = startBossSettlementScheduler();
+    if (bosses.started) {
+      console.log(`🐉 Boss events settlement scheduler on (${bosses.intervalMs}ms)`);
+    }
   });
 
   const shutdown = async () => {
     console.log('Shutting down gracefully...');
     try {
+      stopBossSettlementScheduler();
       stopSeasonRolloverScheduler();
       stopTelegramBot();
       await mongoose.connection.close();

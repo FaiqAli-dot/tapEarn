@@ -13,6 +13,12 @@ import {
   adminApproveStarsRefund
 } from '../controllers/adminPanelController.js';
 import { triggerSeasonRollover } from '../controllers/leagueController.js';
+import {
+  adminListBossEvents,
+  adminCreateBossEvent,
+  adminCancelBossEvent,
+  adminSettleBossEvent
+} from '../controllers/adminBossController.js';
 
 const router = express.Router();
 
@@ -59,6 +65,21 @@ router.post(
   requireAuth,
   requireAdminPanel,
   triggerSeasonRollover
+);
+
+router.get('/boss-events', requireAuth, requireAdminPanel, adminListBossEvents);
+router.post('/boss-events', requireAuth, requireAdminPanel, adminCreateBossEvent);
+router.post(
+  '/boss-events/:id/cancel',
+  requireAuth,
+  requireAdminPanel,
+  adminCancelBossEvent
+);
+router.post(
+  '/boss-events/:id/settle',
+  requireAuth,
+  requireAdminPanel,
+  adminSettleBossEvent
 );
 
 export default router;
