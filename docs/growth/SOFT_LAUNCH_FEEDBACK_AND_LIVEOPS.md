@@ -2,70 +2,89 @@
 
 **Scope:** Friend soft launch (5–10 people) feedback form + reusable weekly Live-Ops calendar.  
 **Ground rules:** Channel posts only for announcements — **no unsolicited bot DMs/broadcasts** (Telegram treats spam broadcasts as abuse). YP = closed-loop gameplay points.  
-**Referral conversion basis:** When discussing invites in feedback intros or channel posts, state that referral Stars shares apply **only on paid Stars membership conversions** — never guaranteed income, never a YP cash-out.  
-**Clan gate:** Clan questions, quests, and channel lines are **blocked until [PR #29 (Phase 3 Clans)](https://github.com/FaiqAli-dot/tapEarn/pull/29) merges**.  
+**Referral conversion basis:** Referral Stars shares apply **only on paid Stars membership conversions** — never guaranteed income, never a YP cash-out; **50★ settled in TON** after Fragment clearance (~21d; planning ref ~$0.013/Star); **no verified wallet when the Stars charge confirms = no payout**; **“at payment time” = when the Stars charge confirms**.  
+**Clan gate:** Clan questions, quests, and channel lines are **blocked until [PR #29 (Phase 3 Clans)](https://github.com/FaiqAli-dot/tapEarn/pull/29) is merged and deployed**.  
 **Owner-only:** Public launch posts, ad spend, pricing beyond 100★ / 30 days, Dubai licence / legal operator details.
 
 ---
 
-## 1. Soft-launch feedback form (8–10 high-signal questions)
+## 1. Soft-launch feedback form
 
 **Audience:** 5–10 trusted friends / playtesters with Telegram already installed.  
-**Goal:** Catch onboarding friction, league/boss clarity, and trust issues before wider invites — not vanity NPS alone.
+**Goal:** High-signal qualitative + a few numeric Go/No-Go inputs — not vanity NPS alone.
 
-### 1.1 Questions (**ship now** — no Clan dependency)
+### 1.1 Questions (**ship now** — no Clan dependency; non-leading)
 
-1. **First session:** How long until you completed your first tap in the Mini App? What blocked you (if anything)?
-2. **Onboarding clarity:** In one sentence, what do you think YORZA *is*? (We want “tap / league / boss game,” not “money app.”)
-3. **YP understanding:** Did you understand that YP is closed-loop gameplay score (not cash / not a token / not redeemable)? If not, where did it feel unclear?
-4. **Weekly Leagues:** Was promotion / relegation understandable? Anything confusing about Monday 00:00 UTC reset?
-5. **Cooperative Boss (if live during test):** Did the shared HP bar feel exciting? Too easy, too hard, or about right? Did milestone YP / cosmetics make sense?
-6. **Membership:** Was the optional 100 Stars / 30-day membership offer clear as *in-app perks* (not a financial product)? Any checkout friction? (Note for operators: auto-renew is off by default — did expiry / manual renew feel clear?)
-7. **Invites:** Would you send your invite link to a friend? Why / why not? (Watch for “to make money” framing — if they say that, copy needs a fix. Remind: referral Stars shares only on paid Stars membership conversions — never guaranteed income, never YP cash-out.)
-8. **Bugs / trust:** Any crashes, wrong balances, or moments that felt unfair or untrustworthy?
-9. **One keep / one change:** What is the single best moment, and the single change that would make you play again tomorrow?
+1. **First session:** How long until you completed your first tap? What (if anything) blocked you?
+2. **Product read:** In one sentence, what do you think YORZA is?
+3. **YP:** How would you describe YP to a friend? (Do not prompt “not cash / not a token” in the question itself — score answers afterward against the closed-loop disclosure.)
+4. **Weekly Leagues:** What did you understand about promotion, relegation, and the Monday 00:00 UTC reset? What was unclear?
+5. **Cooperative Boss (if live):** How did the shared HP bar feel (pace, clarity of milestones/cosmetics)? What would you change?
+6. **Membership:** What did you think the optional 100 Stars / 30-day membership is for? Any checkout friction? Did expiry / renewing feel clear? (Operators: auto-renew is off by default — renewals are manual.)
+7. **Invites:** Would you send your invite link to someone? Why or why not?
+8. **Bugs / trust:** Any crashes, wrong balances, or unfair/untrustworthy moments?
+9. **Pay intent (numeric):** On a 1–5 scale, how likely are you to buy the 100★ / 30-day membership in the next 7 days? (1 = not at all, 5 = very likely)
+10. **Return intent:** Do you plan to open YORZA again tomorrow? (Yes / No / Not sure)
 
-### 1.2 Question 10 — Clans (**GATED — PR #29 must merge first**)
+### 1.2 Question — Clans (**GATED — PR #29 merged and deployed**)
 
-> **Do not include in the soft-launch form until https://github.com/FaiqAli-dot/tapEarn/pull/29 is merged.**
+> **Do not include until https://github.com/FaiqAli-dot/tapEarn/pull/29 is merged and deployed.**
 
-10. **Clans:** If you saw clan features, did “play with a crew” feel useful? What was confusing?
+11. **Clans:** What did you try in Clans? What was useful or confusing?
 
-### 1.3 Recommended collection workflow
+### 1.3 Success thresholds (Go / No-Go)
+
+Collect form answers **and** server/behavioral signals from the same 5–10 soft-launch cohort.
+
+| Signal | **No-Go** | **Hold / iterate** | **Go (advance to wider invite / gated ads smoke)** |
+| --- | --- | --- | --- |
+| **Pay intent** (Q9 average) | Avg &lt; **2.0** | **2.0–3.0** | Avg ≥ **3.0** **or** ≥1 actual Stars checkout in cohort |
+| **D1 retention** | &lt; **40%** of starters tap again on calendar day +1 | **40–60%** | ≥ **60%** return-and-tap on day +1 |
+| **YP comprehension** | &gt;50% describe YP as money/token/cash-out | Mixed; fix copy | ≥ **70%** describe YP as in-app / gameplay score without cash claims |
+| **Critical bugs** | Any balance-theft, stuck checkout, or crash-on-start | Minor UI bugs only | No blocker bugs in 72h |
+| **Invite framing** | Majority cite “make money” as why they’d share | Mixed | Majority cite game/league/boss reasons |
+
+**Go** requires: no No-Go row, and at least **Hold** on pay intent **and** D1 retention.  
+**No-Go:** any No-Go cell → fix before wider invites or ad spend.
+
+### 1.4 Collection workflow
 
 | Option | Best for | Workflow |
 | --- | --- | --- |
-| **Tally or Google Form** (recommended) | Structured answers + spreadsheet export | Create form → share link in a private Telegram group → one reminder after 48h → export CSV to Notion/Sheet |
-| **Notion form / database** | Owner already lives in Notion | Same questions as properties; tag build version + date |
-| **Lightweight Telegram feedback channel** | Fast qualitative dumps | Private channel or group: players post screenshots + short answers; **do not** auto-DM via bot. Pin the question list. |
+| **Tally or Google Form** (recommended) | Structured + export | Form link in private Telegram group → one reminder after 48h → CSV |
+| **Notion database** | Owner already in Notion | Same questions as properties; tag build version + date |
+| **Private Telegram feedback chat** | Qualitative dumps | Pin question list; **no** bot auto-DMs |
 
-**Ops checklist:**
+**Ops checklist:** private chat → share bot + form → 15–20 min play across a weekday + one weekend boss window if scheduled → responses within 72h → tag `onboarding` / `league` / `boss` / `membership` / `invite` / `bug` → apply §1.3 Go/No-Go.
 
-1. Create private soft-launch chat (5–10 people).
-2. Share `@YORZAEARNBOT` + form link; ask for 15–20 minutes of play across a weekday + one weekend boss window if scheduled.
-3. Collect responses within 72 hours of first open.
-4. Tag each note: `onboarding` / `league` / `boss` / `membership` / `invite` / `bug` (add `clan` only post–#29).
-5. File product bugs to engineering; copy issues back into `docs/growth/LAUNCH_COPY_PACK.md` (Growth agent ownership).
-
-**Do not:** mass-message non-opted users from the bot; run incentivized YouTube view/sub campaigns; promise YP cash value in the form intro; ship Clan questions before PR #29 merges.
+**Do not:** mass-message non-opted users; incentivized YouTube; promise YP cash value; ship Clan questions before PR #29 is merged **and** deployed.
 
 ---
 
 ## 2. Weekly Live-Ops Calendar Template
 
-All times **UTC**. Clone this table each week; fill boss name + HP from §3.
+All times **UTC**. Clone each week; fill boss name + HP from §3.
 
-| Day | Time (UTC) | Live-Ops action | Channel post? | Notes |
+### 2.1 Post cadence (reconciled)
+
+| Week type | Cap | Allowed posts |
+| --- | --- | --- |
+| **Quiet week** (no boss) | **≤ 3 channel posts** | Mon league recap (required); optional Tue–Thu tip (**counts toward 3**); optional Sun tease |
+| **Boss week** (Fri–Sun event) | **≤ 5 channel posts** | Mon league recap; Fri boss kickoff; Sat mid-status; Sun results; **one** optional tip/tease |
+
+Do **not** claim a flat “≤3 posts/week” while also scheduling 4–7 posts. Use the table above. Still: **channel posts only** — no unsolicited bot DMs/broadcasts.
+
+| Day | Time (UTC) | Live-Ops action | Channel post? | Counts toward |
 | --- | --- | --- | --- | --- |
-| **Mon** | **00:00** | New Weekly League season start & rollover | Yes — short recap | Promote/relegate results; new season score = 0; YP rewards from prior season are closed-loop |
-| Mon | 12:00 | Optional mid-day “season is live” tip | Optional | One tip only; no spam |
-| Tue–Thu | — | Community challenge focus (**or** Clan Quest rotation **only after PR #29** — see §4) | Optional Wed | Keep to ≤3 posts/week total unless boss weekend |
-| **Fri** | **00:00** (or owner-chosen Fri start) | Cooperative Boss Event **ACTIVE** | Yes — kickoff | Post HP, window end, milestone YP bands, min contribution |
-| Sat | 12:00 | Boss mid-event status (% HP, top 3 cosmetics race) | Yes | Facts only; no “last chance to earn money” |
-| **Sun** | End of window | Boss settlement / defeat or expire | Yes — results | Closed-loop YP + cosmetics; thank contributors |
-| Sun | Evening | Tease next Monday league reset | Optional | Game-first |
+| **Mon** | **00:00** | New Weekly League season start & rollover | Yes — short recap | Quiet or boss week |
+| Mon–Thu | optional | One tip max | Optional | Quiet/boss tip slot |
+| Tue–Thu | — | Community challenge (**or** Clan Quest **only after PR #29 merged and deployed**) | Optional (uses tip slot) | — |
+| **Fri** | **00:00** (or owner start) | Cooperative Boss **ACTIVE** | Yes — kickoff | Boss week only |
+| Sat | 12:00 | Boss mid-event status | Yes | Boss week only |
+| **Sun** | End of window | Boss settlement | Yes — results | Boss week only |
+| Sun | Evening | Tease next Monday reset | Optional | Tip/tease slot |
 
-### 2.1 Monday 00:00 UTC — season start & rollover recap (template)
+### 2.2 Monday 00:00 UTC — season start & rollover recap (template)
 
 ```
 New Weekly League season is live (Monday 00:00 UTC).
@@ -78,94 +97,103 @@ Season rewards are closed-loop YP + cosmetics — not cash, not a token.
 Play → @YORZAEARNBOT
 ```
 
-### 2.2 Compliant announcement cadence
+### 2.3 Compliant announcement cadence
 
 | Allowed | Not allowed |
 | --- | --- |
-| Posts in the **official YORZA channel** (users who joined) | Unsolicited bot **DMs** or broadcast blasts to all users |
-| Replies in soft-launch chats where players already talk | Bought comment/view farms; fake engagement |
-| In-app banners / boss UI already in the product | “Sponsored” posts without a real sponsor + disclosure |
-| Clan chat posts | **Only after PR #29 merges** and players opted into clans |
-
-Telegram may restrict or ban accounts that spam broadcasts. Prefer **channel posts + in-app surfaces** only.
+| Posts in the **official YORZA channel** within §2.1 caps | Unsolicited bot **DMs** or broadcast blasts |
+| Replies in soft-launch chats where players already talk | Bought engagement farms |
+| In-app banners / boss UI | Undisclosed sponsored posts |
+| Clan chat posts | **Only after PR #29 merged and deployed** |
 
 ---
 
 ## 3. Cooperative Boss HP scaling guidance
 
-Damage model in product: applied damage ≈ `tapPower × validatedTapCount` while the event is `ACTIVE` and HP remains. Live-Ops sets `maxHp` from **active tappers × taps/day × event window × avg tap power × hardness**, so fights feel **exciting and beatable** — not cleared in five minutes, not stuck near 10% at window end.
+Damage model: applied damage ≈ `tapPower × validatedTapCount` while `ACTIVE`. Live-Ops sets `maxHp` from **active tappers × taps/day × event window × avg tap power × hardness**.
 
-### 3.1 Inputs (derive every weekend)
+### 3.1 Inputs
 
-| Symbol | Meaning | Soft-launch default | Source |
+| Symbol | Meaning | Soft-launch default |
+| --- | --- | --- |
+| `N` | Expected **active tappers** (dealt &gt;0 damage) | Soft-launch roster or last event |
+| `Tpd` | **Taps per active tapper per day** | **500** |
+| `W` | Event window **days** | **3** (Fri→Sun) |
+| `Pavg` | Blended **effective tap power** | **1.5** |
+| `H` | **Hardness** | See §3.2 |
+
+```
+D_active = Tpd × W × Pavg = 500 × 3 × 1.5 = 2,250
+maxHp    = round_half_up(N × Tpd × W × Pavg × H) = round_half_up(N × 2,250 × H)
+```
+
+Use **half-up** rounding (0.5 → away from zero / up for positive values), not binary float `round()` quirks. Soft (`H=0.90`) lands on exact integers (`N × 2,025`).
+
+**Progress if every active deals exactly `D_active`:** `progress = 1 / H` (not “~100%” unless `H = 1`).
+
+### 3.2 Hardness tiers (aligned to `1/H`)
+
+| Tier | `H` | Progress at planned taps (`1/H`) | Intent |
 | --- | --- | --- | --- |
-| `N` | Expected **active tappers** (dealt &gt;0 damage in window) | Soft-launch roster or last event count | Analytics / admin |
-| `Tpd` | Expected **taps per active tapper per day** | **500** | Calibrate after 1–2 events (energy-gated reality, not theoretical regen max) |
-| `W` | Event window in **days** | **3** (Fri 00:00 → Sun end) | Schedule |
-| `Pavg` | Blended **effective tap power** | **1.5** (mix of free tapPower≈1 and member 2×) | Progression mix |
-| `H` | **Hardness** multiplier | See §3.2 tiers | Live-Ops choice |
+| **Soft** | **0.90** | **~111%** (overclears) | First soft-launch / very low N — expect early clear |
+| **Standard** | **1.15** | **~87%** | Default — finishes only if actives slightly over-index or a few stronger tappers show up |
+| **Hard** | **1.35** | **~74%** | Needs strong weekend participation to clear |
+| **Brutal** | **1.55** | **~64.5%** | Likely ends mid-bar unless over-index heavily — use sparingly |
 
-**Expected damage per active over the window:**
+**Post-event tuning:** cleared in &lt;4h peak → bump one tier; ended &lt;40% → drop one tier; sweet spot = Sat evening–Sun afternoon clear **or** a close 75–100% finish when `H` and actual taps warrant it (do not claim Brutal “lands 75–95%”).
 
-```
-D_active = Tpd × W × Pavg
-         = 500 × 3 × 1.5
-         = 2,250
-```
+### 3.3 Milestone YP + min contribution (context)
 
-**Boss HP:**
+Product defaults (closed-loop YP only):
 
-```
-maxHp = round(N × Tpd × W × Pavg × H)
-      = round(N × 2,250 × H)
-```
+| Milestone | YP |
+| --- | --- |
+| 25% | 50 |
+| 50% | 100 |
+| 75% | 150 |
+| 100% | 250 |
+| **Cumulative if all hit** | **550 YP** |
 
-### 3.2 Hardness tiers
+**`minContribution` (default): 100 damage** — players below this do not qualify for milestone YP / top cosmetics. State both **550 YP cumulative** and **minContribution = 100** in kickoff posts.
 
-| Tier | `H` | Intent | When to use |
-| --- | --- | --- | --- |
-| **Soft** | **0.90** | Clears with room to spare if actives show up | First soft-launch weekend / low N |
-| **Standard** | **1.15** | Target clear Sat night–Sun if ~planned taps land | Default ongoing |
-| **Hard** | **1.35** | Needs strong weekend participation | High-engagement weeks |
-| **Brutal** | **1.55** | Likely ends 75–95% unless over-index on taps | Special challenge; risk of stall — use sparingly |
+### 3.4 HP table — every cell = `round_half_up(N × 2,250 × H)`
 
-**Post-event tuning:**
-
-- Cleared in &lt; 4 hours of peak → bump one hardness tier (or raise `Tpd` estimate if you undercounted whales)
-- Ended &lt; 40% HP → drop one tier or lower `Tpd` assumption
-- Sweet spot: defeat **Saturday evening–Sunday afternoon**, or land **75–100%** with a close finish
-
-### 3.3 HP tables by active tappers (defaults `Tpd=500`, `W=3`, `Pavg=1.5`)
-
-**Standard (`H=1.15`) → `maxHp ≈ N × 2,588`**
-
-| Active tappers `N` | Soft `H=0.90` (`N×2,025`) | **Standard `H=1.15` (`N×2,588`)** | Hard `H=1.35` (`N×3,038`) | Brutal `H=1.55` (`N×3,488`) |
+| Active tappers `N` | Soft `H=0.90` | **Standard `H=1.15`** | Hard `H=1.35` | Brutal `H=1.55` |
 | --- | --- | --- | --- | --- |
-| **10** | 20,250 | **25,880** | 30,380 | 34,880 |
-| **50** | 101,250 | **129,400** | 151,900 | 174,400 |
-| **250** | 506,250 | **647,000** | 759,500 | 872,000 |
-| **1,000** | 2,025,000 | **2,588,000** | 3,038,000 | 3,488,000 |
+| **5** (soft-launch) | **10,125** | **12,938** | **15,188** | **17,438** |
+| **10** | **20,250** | **25,875** | **30,375** | **34,875** |
+| **50** | **101,250** | **129,375** | **151,875** | **174,375** |
+| **250** | **506,250** | **646,875** | **759,375** | **871,875** |
+| **1,000** | **2,025,000** | **2,587,500** | **3,037,500** | **3,487,500** |
 
-Round in admin to friendly values (e.g. 26_000 / 130_000 / 650_000 / 2_600_000 for Standard).
+Verification (must match the table exactly):
 
-**Worked example (N=50, Standard):**
-
+```bash
+python3 - <<'PY'
+from decimal import Decimal, ROUND_HALF_UP
+def hp(N, H):
+    return int((Decimal(N) * Decimal('2250') * Decimal(str(H))).quantize(Decimal('1'), rounding=ROUND_HALF_UP))
+for N in (5, 10, 50, 250, 1000):
+    print(N, [hp(N, H) for H in (0.90, 1.15, 1.35, 1.55)])
+# expect:
+# 5 [10125, 12938, 15188, 17438]
+# 10 [20250, 25875, 30375, 34875]
+# 50 [101250, 129375, 151875, 174375]
+# 250 [506250, 646875, 759375, 871875]
+# 1000 [2025000, 2587500, 3037500, 3487500]
+PY
 ```
-maxHp = 50 × 500 taps/day × 3 days × 1.5 power × 1.15
-      = 50 × 2,250 × 1.15
-      = 129,375 ≈ 129,400
-```
 
-**Milestone YP (product defaults, closed-loop):** 25% → 50 YP, 50% → 100 YP, 75% → 150 YP, 100% → 250 YP (admin may override). Min contribution to qualify defaults to **100** damage — state that in the kickoff post.
+**Worked example (N=50, Standard):** `50 × 500 × 3 × 1.5 × 1.15 = 129,375`.
 
-### 3.4 Boss kickoff channel blurb (template)
+### 3.5 Boss kickoff channel blurb (template)
 
 ```
 Cooperative Boss: [NAME] is live until [SUN TIME] UTC.
 
-Shared HP: [maxHp] (scaled for ~[N] active tappers × [Tpd] taps/day × [W] days × hardness [H]).
-Tap to deal damage. Milestones grant closed-loop YP; top contributors earn cosmetics.
-Min contribution to qualify: [100] damage.
+Shared HP: [maxHp] (N≈[N], Tpd=[Tpd], W=[W], H=[H]).
+Milestones: 25/50/75/100% → up to 550 closed-loop YP cumulative if all hit.
+Min contribution to qualify: 100 damage. Top contributors earn cosmetics.
 
 YP is gameplay score only — not cash, not a token.
 
@@ -174,30 +202,30 @@ YP is gameplay score only — not cash, not a token.
 
 ---
 
-## 4. Weekly Clan Quest rotation ideas (**GATED — PR #29**)
+## 4. Weekly Clan Quest rotation ideas (**GATED — PR #29 merged and deployed**)
 
-> **Do not run Clan-branded quests or channel posts until https://github.com/FaiqAli-dot/tapEarn/pull/29 merges.**  
-> **Pre–#29 substitute:** use the same themes as **community challenges** (global / channel-announced), without the word “Clan.”
+> **Do not run Clan-branded quests or channel posts until https://github.com/FaiqAli-dot/tapEarn/pull/29 is merged and deployed.**  
+> **Pre–#29 substitute:** same themes as **community challenges** (no “Clan” wording).
 
 | Week theme | Quest focus | Example objectives (closed-loop YP / cosmetics only) |
 | --- | --- | --- |
 | **Tap Surge** | Raw taps | Combined taps threshold; personal tap floor |
 | **Boss Breakers** | Boss damage | Total damage band; personal min damage |
 | **Quest Crawl** | Daily quests | Complete N primary quests during the week |
-| **League Climb** | Season score | Members scoring in Weekly League — keep playful |
+| **League Climb** | Season score | Scoring in Weekly League — keep playful |
 | **Streak Keepers** | Login streaks | Hold a 3+ day streak |
 | **Newcomer Shield** | Onboarding | Help X new players reach first tap + level 2 (YP only) |
 
-Announce **one** headline challenge per week. Rewards: closed-loop YP and/or cosmetics — never Stars cash framing, never “earn money with your clan.”
+One headline challenge per week. Rewards: closed-loop YP and/or cosmetics only.
 
 ---
 
 ## 5. Owner-only decisions flagged
 
 - Publishing soft-launch results or public “we’re live” posts
-- Choosing feedback tool workspace / owning the response spreadsheet
+- Choosing feedback tool / owning the response spreadsheet
 - Ad spend tied to soft-launch learnings
 - Pricing or membership perk changes beyond current spec
-- Enabling `FEATURE_STARS_AUTO_RENEW` (changes renewal UX + CAC framing in ads plan)
+- Enabling Stars auto-renew (changes renewal UX + ads CAC framing)
 - Dubai licence / legal operator details in any public or partner material
-- Merging / enabling Clans (PR #29) and dating the first clan season
+- Merging **and deploying** Clans (PR #29) and dating the first clan season
