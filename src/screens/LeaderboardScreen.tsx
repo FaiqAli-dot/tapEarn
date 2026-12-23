@@ -137,7 +137,7 @@ const LeaderboardScreen: React.FC = () => {
             )}
             {(entries.length > 3 ? entries.slice(3) : entries).map((entry, index) => (
               <motion.div
-                key={`${entry.user.telegramId}-${entry.rank}`}
+                key={`${entry.user.username || entry.user.firstName || 'player'}-${entry.rank}`}
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: index * 0.03 }}

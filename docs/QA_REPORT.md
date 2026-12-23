@@ -13,14 +13,14 @@ Adversarial suites exercise tap/energy/season abuse, referral farming, boss conc
 
 **Top concerns for owning agents:**
 
-| Sev (label) | Practical sev | ID | Finding |
-|-------------|---------------|-----|---------|
-| **P1\*** | **≈P2** | QA-FINDING-P1-LEADERBOARD-TELEGRAM-ID | Auth-gated `/api/users/leaderboard` exposes raw Telegram `userId` |
-| **P1\*** | **≈P2** | QA-FINDING-P1-TAPCOUNT-VALIDATION | `/api/users/sync-taps` accepts non-integer `tapCount` (e.g. boolean `true` → 1 tap); bounded by energy + rate caps |
-| **P2** | P2 | QA-FINDING-P2-TAPCOUNT-FLOAT | Float `tapCount` (e.g. `3.9`) not rejected at HTTP boundary |
-| **P2** | P2 | QA-FINDING-P2-OPERATOR-PLACEHOLDERS | Legal terms still contain `[OPERATOR LEGAL NAME]` / `[JURISDICTION]` |
-| **P3** | P3 | QA-FINDING-P3-MIN-TAP-INTERVAL | `MIN_TAP_INTERVAL_MS` exported but never enforced |
-| **P3** | P3 | QA-FINDING-P3-REFERRAL-CASE | Referral codes are case-sensitive; lowercase start params silently fail to bind |
+| Sev (label) | Practical sev | ID | Finding | Status |
+|-------------|---------------|-----|---------|--------|
+| **P1\*** | **≈P2** | QA-FINDING-P1-LEADERBOARD-TELEGRAM-ID | Auth-gated `/api/users/leaderboard` exposes raw Telegram `userId` | **Resolved** — `formatUserEntry` omits `telegramId` |
+| **P1\*** | **≈P2** | QA-FINDING-P1-TAPCOUNT-VALIDATION | `/api/users/sync-taps` accepts non-integer `tapCount` (e.g. boolean `true` → 1 tap); bounded by energy + rate caps | **Resolved** — `Number.isInteger` at route + `processTapBatch` / `validateTapRate` |
+| **P2** | P2 | QA-FINDING-P2-TAPCOUNT-FLOAT | Float `tapCount` (e.g. `3.9`) not rejected at HTTP boundary | **Resolved** (same integer guard) |
+| **P2** | P2 | QA-FINDING-P2-OPERATOR-PLACEHOLDERS | Legal terms still contain `[OPERATOR LEGAL NAME]` / `[JURISDICTION]` | Open (owner) |
+| **P3** | P3 | QA-FINDING-P3-MIN-TAP-INTERVAL | `MIN_TAP_INTERVAL_MS` exported but never enforced | **Resolved** — dead constant deleted; per-request/per-minute budgets remain |
+| **P3** | P3 | QA-FINDING-P3-REFERRAL-CASE | Referral codes are case-sensitive; lowercase start params silently fail to bind | **Resolved** — `normalizeReferralCode` uppercases |
 
 \*Severity calibration (owner review): the two “P1” labels remain useful tracking IDs, but impact is closer to **P2** — the leaderboard is JWT-gated (not a fully public scrape), and `tapCount` coercion cannot exceed energy / per-minute rate caps. Still worth fixing before public launch for defense-in-depth and API contract clarity.
 
@@ -36,44 +36,23 @@ League standings, boss leaderboards, and public payout feeds correctly omit raw 
 
 ## P1 — High (practically ≈ P2 — fix before public launch)
 
-### QA-FINDING-P1-LEADERBOARD-TELEGRAM-ID
+### QA-FINDING-P1-LEADERBOARD-TELEGRAM-ID — **Resolved**
 
-- **Practical severity:** **P2** (auth-gated endpoint; not anonymous public). Still fix before launch for parity with league/boss sanitization.
-- **Where:** `backend/src/services/leaderboardService.js` lines 5–16 (`formatUserEntry` sets `user.telegramId`); exposed via `GET /api/users/leaderboard` (`backend/src/routes/userRoutes.js` ~196–202).
-- **Issue:** Global points/clicks/referrals leaderboard returns raw Telegram IDs for every ranked user. League (`seasonService`) and boss (`bossEventService`) leaderboards correctly sanitize to `displayName` only.
-- **Repro:**
-  1. Create two users with known `telegramId` values and points.
-  2. `GET /api/users/leaderboard?type=points` with any player JWT.
-  3. Observe `data[].user.telegramId`.
-- **Expected:** No raw Telegram id in competitive payloads (mirror league/boss sanitization).
-- **Test:** `backend/tests/qa.compliance-and-flags.test.js` — `TODO(QA-FINDING-P1-LEADERBOARD-TELEGRAM-ID)`.
-- **Owner:** Agent / backend privacy — patch `formatUserEntry` + any client types consuming it.
+- **Fix:** `formatUserEntry` no longer includes `telegramId`; client `LeaderboardUser` type + list keys updated. Assertions flipped to expect no leak.
+- **Test:** `backend/tests/qa.compliance-and-flags.test.js` — leaderboard omits `telegramId`.
 
-### QA-FINDING-P1-TAPCOUNT-VALIDATION
+### QA-FINDING-P1-TAPCOUNT-VALIDATION — **Resolved**
 
-- **Practical severity:** **P2** (coercion is bounded by energy and `MAX_TAPS_PER_MINUTE`; cannot mint unbounded taps). Still fix for strict API validation.
-- **Where:** `backend/src/routes/userRoutes.js` lines 64–74 (`tapCount === undefined || tapCount < 0` only); `processTapBatch` in `clickService.js`.
-- **Issue:** Non-integer bodies are not rejected. Boolean `true` coerces through `Math.min(true, budget)` → **1 tap awarded** (HTTP 200). Strings like `"NaN"` / `null` / `{}` currently fail downstream (400) but should be rejected explicitly at the route.
-- **Repro:**
-  1. Auth as a user with energy.
-  2. `POST /api/users/sync-taps` with `{ "tapCount": true }`.
-  3. Observe `syncedTaps: 1` and incremented `totalTaps`.
-- **Expected:** `400` unless `Number.isInteger(tapCount) && tapCount >= 0`.
-- **Test:** `backend/tests/qa.taps-and-leagues.test.js` — `TODO(QA-FINDING-P1-TAPCOUNT-VALIDATION)`.
-- **Owner:** Agent covering tap anti-cheat / `userRoutes`.
+- **Fix:** `Number.isInteger(tapCount) && tapCount >= 0` at `POST /api/users/sync-taps`, `processTapBatch`, and `validateTapRate`. Non-integers (`true`, `"50"`, `[50]`, `3.9`, `null`, `{}`) → HTTP **400**.
+- **Test:** `backend/tests/qa.taps-and-leagues.test.js` — strict 400 for all six invalid payloads.
 
 ---
 
 ## P2 — Medium
 
-### QA-FINDING-P2-TAPCOUNT-FLOAT
+### QA-FINDING-P2-TAPCOUNT-FLOAT — **Resolved**
 
-- **Where:** Same as above (`userRoutes.js` sync-taps).
-- **Issue:** `{ "tapCount": 3.9 }` is accepted at the HTTP guard. Downstream energy math may partially absorb floats, but the API contract should require integers.
-- **Repro:** `POST /api/users/sync-taps` `{ "tapCount": 3.9 }` → often 200 with 3–4 taps credited.
-- **Expected:** `400 Valid tap count is required` (integer only).
-- **Test:** `TODO(QA-FINDING-P2-TAPCOUNT-FLOAT)`.
-- **Owner:** Same as tap validation finding above.
+- Covered by the same integer guard as QA-FINDING-P1-TAPCOUNT-VALIDATION (`3.9` → 400).
 
 ### QA-FINDING-P2-OPERATOR-PLACEHOLDERS
 
@@ -90,19 +69,13 @@ League standings, boss leaderboards, and public payout feeds correctly omit raw 
 
 ## P3 — Low / Informational
 
-### QA-FINDING-P3-MIN-TAP-INTERVAL
+### QA-FINDING-P3-MIN-TAP-INTERVAL — **Resolved**
 
-- **Where:** `backend/src/services/clickService.js` line 10 (`MIN_TAP_INTERVAL_MS = 50`), exported line 205; **zero call sites** enforce it.
-- **Issue:** Dead constant; only per-request (100) and per-minute (600) budgets apply. Rapid single taps are allowed until the minute budget.
-- **Expected:** Either enforce inter-tap spacing or remove the unused constant to avoid false confidence.
-- **Test:** `TODO(QA-FINDING-P3-MIN-TAP-INTERVAL)`.
+- **Choice:** Deleted unused `MIN_TAP_INTERVAL_MS` (was never enforced). Rate limiting remains `MAX_TAPS_PER_REQUEST` (100) + `MAX_TAPS_PER_MINUTE` (600).
 
-### QA-FINDING-P3-REFERRAL-CASE
+### QA-FINDING-P3-REFERRAL-CASE — **Resolved**
 
-- **Where:** `backend/src/utils/telegramAuth.js` `normalizeReferralCode` (no uppercasing); `referralService.applyReferralOnSignup` exact `referralCode` match; codes generated uppercase in `User.js` pre-save.
-- **Issue:** Lowercase / mixed-case start params fail with `invalid_referrer` instead of binding. Self-referral via case-swap is safe (also fails). UX footgun for farming tooling / deep links.
-- **Expected:** Normalize to uppercase (or case-insensitive lookup) consistently.
-- **Test:** `qa.referrals.test.js` case-swapped start param case.
+- **Fix:** `normalizeReferralCode` uppercases codes so signup/start-param binding is case-insensitive.
 
 ### Informational — Forbidden string scan (`src/`)
 
@@ -141,8 +114,8 @@ League standings, boss leaderboards, and public payout feeds correctly omit raw 
 
 ## Recommended fix order (requests to other agents)
 
-1. **≈P2 (labeled P1)** Sanitize `/api/users/leaderboard` (remove `telegramId` from `formatUserEntry`).
-2. **≈P2 (labeled P1)** Harden `POST /api/users/sync-taps` with `Number.isInteger(tapCount) && tapCount >= 0`.
-3. **P2** Same integer guard covers floats.
+1. ~~**≈P2 (labeled P1)** Sanitize `/api/users/leaderboard`~~ — done.
+2. ~~**≈P2 (labeled P1)** Harden `POST /api/users/sync-taps`~~ — done.
+3. ~~**P2** Same integer guard covers floats~~ — done.
 4. **P2** Owner replaces Legal placeholders (`[OPERATOR LEGAL NAME]` / `[JURISDICTION]`) before launch marketing.
-5. **P3** Enforce or delete `MIN_TAP_INTERVAL_MS`; uppercase referral codes on normalize.
+5. ~~**P3** Enforce or delete `MIN_TAP_INTERVAL_MS`; uppercase referral codes on normalize~~ — done.

@@ -391,7 +391,7 @@ describe('QA privacy — no raw Telegram userId on public/leaderboard surfaces',
     assert.ok(!/"telegramId"\s*:/.test(trustJson));
   });
 
-  it('TODO(QA-FINDING-P1-LEADERBOARD-TELEGRAM-ID): /api/users/leaderboard currently exposes telegramId', async () => {
+  it('GET /api/users/leaderboard omits telegramId (QA-FINDING-P1-LEADERBOARD-TELEGRAM-ID resolved)', async () => {
     await createUser('lb-1', { points: 500, totalTaps: 100 });
     await createUser('lb-2', { points: 400, totalTaps: 80 });
 
@@ -400,19 +400,14 @@ describe('QA privacy — no raw Telegram userId on public/leaderboard surfaces',
       .set(auth('lb-1'));
     assert.equal(res.status, 200);
 
-    // CURRENT (buggy): formatUserEntry includes user.telegramId
-    // EXPECTED: sanitize like leagues/boss (displayName only, no raw Telegram id).
     const list = res.body.data;
     assert.ok(Array.isArray(list) && list.length >= 1);
 
     const hasTelegramId = list.some(
       (e) => e.user?.telegramId != null || e.telegramId != null
     );
-    assert.equal(
-      hasTelegramId,
-      true,
-      'Documenting current leak — when fixed, flip this assertion to false and clear the TODO'
-    );
+    assert.equal(hasTelegramId, false);
+    assert.ok(!/"telegramId"\s*:/.test(JSON.stringify(list)));
   });
 });
 

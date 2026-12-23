@@ -3,10 +3,11 @@ import { countPaidReferrals } from './referralService.js';
 import { isSubscriptionActive } from './subscriptionPerk.js';
 
 function formatUserEntry(user, score, rank) {
+  // Privacy: never expose raw Telegram userId in competitive payloads
+  // (mirrors league/boss sanitization — displayName/username only).
   return {
     rank,
     user: {
-      telegramId: user.telegramId,
       username: user.username || null,
       firstName: user.firstName || null,
       lastName: user.lastName || null

@@ -65,6 +65,8 @@ assert(expiredResult.ok === false, 'expired initData rejected');
 
 assert(normalizeReferralCode('ref_XYZ') === 'XYZ', 'strips ref_ prefix');
 assert(normalizeReferralCode('XYZ') === 'XYZ', 'plain code kept');
+assert(normalizeReferralCode('ref_xyz') === 'XYZ', 'uppercases after ref_ prefix');
+assert(normalizeReferralCode('xyZ') === 'XYZ', 'uppercases plain code');
 assert(normalizeReferralCode(null) === null, 'null start param');
 
 if (failed > 0) {

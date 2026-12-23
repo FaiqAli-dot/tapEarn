@@ -64,7 +64,7 @@ router.post('/tap', tapRateLimiter, async (req, res) => {
 router.post('/sync-taps', tapRateLimiter, async (req, res) => {
   try {
     const { tapCount } = req.body;
-    if (tapCount === undefined || tapCount < 0) {
+    if (!Number.isInteger(tapCount) || tapCount < 0) {
       return res.status(400).json({ success: false, error: 'Valid tap count is required' });
     }
     const result = await syncTaps(req.telegramId, tapCount);

@@ -235,16 +235,30 @@ describe('QA self-referral & start-param variants', () => {
     assert.equal(result.reason, 'self_referral');
   });
 
-  it('case-swapped start param does not bind referral (codes are uppercase)', async () => {
+  it('lowercase/mixed-case start params bind after normalizeReferralCode uppercasing', async () => {
     await createUser('case-ref', { referralCode: 'CASECODE1' });
-    const invitee = await createUser('case-inv');
-    const lower = await applyReferralOnSignup(invitee, 'casecode1');
-    assert.equal(lower.applied, false);
-    assert.equal(lower.reason, 'invalid_referrer');
 
-    // normalizeReferralCode does not uppercase — document as soft failure path.
     assert.equal(normalizeReferralCode('ref_CASECODE1'), 'CASECODE1');
-    assert.equal(normalizeReferralCode('ref_casecode1'), 'casecode1');
+    assert.equal(normalizeReferralCode('ref_casecode1'), 'CASECODE1');
+    assert.equal(normalizeReferralCode('ref_CaseCode1'), 'CASECODE1');
+    assert.equal(normalizeReferralCode('casecode1'), 'CASECODE1');
+
+    // Raw lowercase still fails at the service (lookup is exact); normalize first.
+    const inviteeRaw = await createUser('case-inv-raw');
+    const lowerRaw = await applyReferralOnSignup(inviteeRaw, 'casecode1');
+    assert.equal(lowerRaw.applied, false);
+    assert.equal(lowerRaw.reason, 'invalid_referrer');
+
+    const inviteeNorm = await createUser('case-inv-norm');
+    const applied = await applyReferralOnSignup(
+      inviteeNorm,
+      normalizeReferralCode('ref_casecode1')
+    );
+    assert.equal(applied.applied, true);
+
+    const http = await signupWithStart('case-inv-http', 'ref_CaSeCoDe1');
+    assert.equal(http.status, 200);
+    assert.equal(http.body.user.referredBy, 'CASECODE1');
   });
 
   it('duplicate start on existing user is ignored (permanent lock / no rebind)', async () => {
