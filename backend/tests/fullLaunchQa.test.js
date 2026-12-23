@@ -168,6 +168,11 @@ before(async () => {
   process.env.STARS_SUBSCRIPTION_AMOUNT = '100';
   process.env.ADMIN_PANEL_BOOTSTRAP_USERNAME = PANEL_USER;
   process.env.ADMIN_PANEL_BOOTSTRAP_PASSWORD = PANEL_PASS;
+  process.env.FEATURE_REFERRAL_MILESTONES = 'true';
+  process.env.FEATURE_DISABLE_VIDEO_EARN = 'true';
+  process.env.FEATURE_STARS_AUTO_RENEW = 'false';
+  process.env.FEATURE_STARS_REFUND = 'true';
+  process.env.FEATURE_REFERRAL_VELOCITY_LIMIT = 'true';
 
   originalFetch = globalThis.fetch;
   memoryServer = await MongoMemoryServer.create();
@@ -442,7 +447,7 @@ describe('3. Upgrades / quests / streaks / milestones', () => {
     // Ensure quests exist for today
     const state = await request(app).get('/api/users/engagement').set(authHeader('quest-1'));
     assert.equal(state.status, 200);
-    assert.equal(state.body.data.quests.quests.length, 4);
+    assert.equal(state.body.data.quests.quests.length, 3);
 
     const early = await request(app)
       .post('/api/users/quests/quest_easy/complete')
@@ -491,15 +496,10 @@ describe('3. Upgrades / quests / streaks / milestones', () => {
     assert.equal(bonusAgain.status, 200);
     assert.equal(bonusAgain.body.duplicate, true);
 
-    const bonusQuest = await request(app)
+    const bonusGone = await request(app)
       .post('/api/users/quests/quest_bonus/complete')
       .set(authHeader('quest-1'));
-    assert.equal(bonusQuest.status, 200);
-
-    const bonusDup = await request(app)
-      .post('/api/users/quests/quest_bonus/complete')
-      .set(authHeader('quest-1'));
-    assert.equal(bonusDup.status, 400);
+    assert.equal(bonusGone.status, 400);
 
     // Non-admin cannot reset daily tasks
     const resetDenied = await request(app)
@@ -932,7 +932,7 @@ describe('7. Campaigns, video codes & admin panel', () => {
   it('completing an active campaign awards YP/XP once and rejects duplicates', async () => {
     await createUser('camp-1');
     const campaign = await Campaign.create({
-      type: 'VIDEO',
+      type: 'SPONSORED_POST',
       title: 'QA Campaign',
       rewardPoints: 500,
       status: 'ACTIVE',
@@ -948,7 +948,7 @@ describe('7. Campaigns, video codes & admin panel', () => {
 
     const campaignYp = await PointTransaction.findOne({
       userId: 'camp-1',
-      type: 'VIDEO',
+      type: 'SPONSORED_TASK',
       referenceId: String(campaign._id)
     });
     assert.ok(campaignYp);
@@ -977,7 +977,7 @@ describe('7. Campaigns, video codes & admin panel', () => {
     assert.equal(
       await PointTransaction.countDocuments({
         userId: 'camp-1',
-        type: 'VIDEO',
+        type: 'SPONSORED_TASK',
         referenceId: String(campaign._id)
       }),
       1

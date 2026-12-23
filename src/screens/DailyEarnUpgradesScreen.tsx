@@ -150,7 +150,7 @@ const DailyEarnUpgradesScreen: React.FC<DailyEarnUpgradesScreenProps> = ({
     if (campaign.url) openLink(campaign.url)
     hapticFeedback('light')
     const confirmed = await showConfirm(
-      'Open the sponsored post, then confirm you have viewed it to claim your reward.'
+      'Open the campaign link, then confirm you have viewed it.'
     )
     if (confirmed) await completeCampaign(campaign._id)
   }
@@ -287,8 +287,8 @@ const DailyEarnUpgradesScreen: React.FC<DailyEarnUpgradesScreenProps> = ({
             {!campaignsLoading && campaigns.length === 0 && (
               <div className="tg-card p-8 text-center text-gray-500">
                 <Megaphone className="w-12 h-12 mx-auto mb-3 text-gray-300" />
-                <p>No sponsored campaigns today.</p>
-                <p className="text-sm mt-2">Invite a friend while you wait. New ads show up here.</p>
+                <p>No campaigns today.</p>
+                <p className="text-sm mt-2">Invite a friend while you wait.</p>
               </div>
             )}
             {campaigns.map((campaign) => {
@@ -299,7 +299,7 @@ const DailyEarnUpgradesScreen: React.FC<DailyEarnUpgradesScreenProps> = ({
                   <div className="flex items-start justify-between mb-2">
                     <div>
                       <span className="text-xs font-medium uppercase tracking-wide text-[#e8c547]">
-                        {campaign.type === 'VIDEO' ? 'Sponsored video' : 'Sponsored'}
+                        Campaign
                       </span>
                       <h3 className="font-semibold text-gray-800">{campaign.title}</h3>
                       {campaign.description && (
@@ -308,7 +308,7 @@ const DailyEarnUpgradesScreen: React.FC<DailyEarnUpgradesScreenProps> = ({
                     </div>
                     <div className="text-right flex-shrink-0 ml-2">
                       <div className="text-lg font-bold text-green-600">+{campaign.rewardPoints}</div>
-                      <div className="text-xs text-gray-500">points</div>
+                      <div className="text-xs text-gray-500">YP</div>
                     </div>
                   </div>
                   <button
@@ -334,12 +334,12 @@ const DailyEarnUpgradesScreen: React.FC<DailyEarnUpgradesScreenProps> = ({
                     ) : campaign.type === 'VIDEO' ? (
                       <>
                         <Play className="w-4 h-4" />
-                        <span>Watch & Earn</span>
+                        <span>Watch</span>
                       </>
                     ) : (
                       <>
                         <ExternalLink className="w-4 h-4" />
-                        <span>View & Earn</span>
+                        <span>View</span>
                       </>
                     )}
                   </button>

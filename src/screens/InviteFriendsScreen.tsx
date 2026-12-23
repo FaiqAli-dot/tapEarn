@@ -146,8 +146,8 @@ const InviteFriendsScreen: React.FC<InviteFriendsScreenProps> = ({ gameState, re
             <h2 className="text-base font-semibold text-gray-800 mb-1">Zero upfront risk</h2>
             <p className="text-sm text-gray-600 leading-relaxed">
               Affiliates never deposit. Share your free invite link. Friends pay with Telegram Stars
-              checkout. YORZA shares 50% of net proceeds from each friend’s first Stars month (paid
-              later in TON after Fragment clearance).
+              checkout. YORZA shares 50% of the Stars charged from each friend’s first Stars month —
+              50 Stars on a 100-Star month — paid later in TON after Fragment clearance.
             </p>
           </div>
         </div>
@@ -335,8 +335,8 @@ const InviteFriendsScreen: React.FC<InviteFriendsScreenProps> = ({ gameState, re
           <p>2. When friends open @YORZAEARNBOT with your link, they are locked as your referral.</p>
           <p>
             3. Friends subscribe with Telegram Stars (100★ / month). On their first month, YORZA
-            shares 50% of net proceeds with you — 50 Stars paid in TON after Fragment clearance
-            (~21 days) — only if your wallet is verified at payment time.
+            shares 50% of the Stars charged with you — 50 Stars on a 100-Star month, paid in TON
+            after Fragment clearance (~21 days) — only if your wallet is verified at payment time.
           </p>
           <p>4. Referrer assignment is permanent and cannot be changed.</p>
         </div>

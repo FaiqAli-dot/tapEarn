@@ -1,6 +1,7 @@
 import User from '../models/User.js';
 import XpTransaction from '../models/XpTransaction.js';
 import { awardPoints } from './pointsService.js';
+import { maybeCreditActiveReferral } from './referralMilestoneService.js';
 
 export const MAX_LEVEL = 50;
 
@@ -115,6 +116,11 @@ export async function awardXp(userId, amount, source, options = {}) {
         });
       }
     }
+  }
+
+  // Level-ups can activate an invitee for their referrer's milestones.
+  if (newLevel >= 2 || (Number(user.totalTaps) || 0) >= 100) {
+    await maybeCreditActiveReferral(userId);
   }
 
   return {

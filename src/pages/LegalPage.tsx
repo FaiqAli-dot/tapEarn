@@ -9,20 +9,26 @@ const copy = {
   terms: {
     title: 'Terms',
     body: [
-      'YORZA Points (YP) are a closed-loop, off-chain in-app score. They are not cash, not a token, and they are not redeemable for TON.',
-      'A subscription is 100 Telegram Stars for 30 days. It sets tap power to twice the stored upgrade, raises the energy cap to 2,000, and shows a Member badge. Those perks end when the subscription expires.',
-      'Stars are confirmed only by Telegram. Closing the payment sheet does not activate a subscription.',
-      'If the subscriber’s inviter has a verified TON wallet at the time of the first Stars payment, that inviter is owed 50 Stars from that first month only, paid later in TON after YORZA withdraws Stars through Fragment (about 21 days for clearance). Renewals stay with YORZA. If the inviter has no verified wallet, no TON payout is created.',
-      'Affiliates never deposit funds with YORZA. Sharing an invite link is free. Friends pay through Telegram Stars checkout; YORZA shares 50% of net proceeds from each friend’s first Stars month as described above.',
+      'Operator (placeholder): YORZA is operated by [OPERATOR LEGAL NAME], [JURISDICTION]. Replace this placeholder before public marketing that relies on these Terms.',
+      'YORZA Points (YP) are a closed-loop, off-chain in-app score. They are not cash, not a cryptocurrency or token, not redeemable for TON or Stars, and they carry no cash value outside the Mini App. There is no airdrop, token sale, passive-income promise, or guaranteed earnings.',
+      'Paid features (Telegram Stars membership and any future Stars items) are for users 18 years of age or older. If you are under 18, do not purchase.',
+      'A membership is 100 Telegram Stars for 30 days. It sets tap power to twice the stored upgrade, raises the energy cap to 2,000, and shows a Member badge. Perks end when the subscription expires. Stars are confirmed only by Telegram; closing the payment sheet does not activate membership.',
+      'When auto-renew is enabled for your bot, Telegram may charge Stars every 30 days until you cancel in Telegram Stars settings. Manual non-recurring purchases may extend expiry; a second auto-renewing subscription invoice is refused while one is already active.',
+      'Refund policy: request help with /paysupport in the bot. Refunds of Stars, if approved by an admin, use Telegram refundStarPayment for that charge id, revoke remaining membership days covered by that charge, and void any unpaid first-month referral share tied to that charge. YP grants are not cashed out as Stars.',
+      'Referral program (one level only): sharing an invite link is free; affiliates never deposit with YORZA. When a referred friend pays their first Stars membership month and the inviter has a verified TON wallet at payment time, the inviter is owed 50% of the Stars charged — 50 Stars on a 100-Star month — paid later in TON after Fragment clearance (about 21 days). Renewals stay with YORZA. If the inviter has no verified wallet at payment time, no TON payout is created. YORZA may change or end the referral program at any time.',
+      'You are solely responsible for any taxes that apply to referral TON you receive. YORZA does not provide tax advice.',
+      'By using paid features you agree to these Terms and Telegram’s terms for Stars.',
     ],
   },
   privacy: {
     title: 'Privacy',
     body: [
-      'YORZA stores your Telegram id, username, game progress, referral link, and the TON address you verify for payouts. YP stays closed-loop and off-chain.',
+      'Operator (placeholder): [OPERATOR LEGAL NAME], [JURISDICTION].',
+      'YORZA stores your Telegram id, username, game progress, referral link, and the TON address you verify for payouts. YP stays closed-loop and off-chain — not cash and not a token.',
       'Wallet proof is a ton_proof signature. YORZA does not receive or store your seed phrase.',
-      'Stars payments are processed by Telegram. YORZA stores the charge id so a payment can be applied once.',
+      'Stars payments are processed by Telegram. YORZA stores the charge id so a payment can be applied once and so admins can process approved refunds.',
       'The public verified-payouts feed shows only a masked payout wallet, the Stars share label, and an on-chain settlement transaction link. It does not publish Telegram identities.',
+      'Paid features are for users 18+. Contact /paysupport in the bot for payment questions.',
     ],
   },
 } as const

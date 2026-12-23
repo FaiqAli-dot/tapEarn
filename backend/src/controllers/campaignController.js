@@ -25,6 +25,6 @@ export async function completeCampaignHandler(req, res) {
     });
   } catch (error) {
     console.error('completeCampaign error:', error);
-    res.status(400).json({ success: false, error: error.message });
+    res.status(error.status || 400).json({ success: false, error: error.message });
   }
 }

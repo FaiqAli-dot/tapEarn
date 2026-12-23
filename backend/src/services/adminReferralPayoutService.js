@@ -51,7 +51,8 @@ export function serializeStarsReferralPayout(payment, referrer = null, now = new
 export async function listStarsReferralPayouts() {
   const payments = await Payment.find({
     paymentKind: 'STARS_SUBSCRIPTION',
-    referrerShareStars: { $gt: 0 }
+    referrerShareStars: { $gt: 0 },
+    referrerShareStatus: { $in: ['PENDING', 'SETTLED'] }
   })
     .sort({ confirmedAt: -1, createdAt: -1 })
     .lean();
@@ -87,6 +88,12 @@ export async function settleStarsReferralPayout(paymentId, txHashRaw) {
   }
   if (payment.referrerShareStatus === 'SETTLED') {
     throw httpError('Referral payout already settled', 409);
+  }
+  if (payment.referrerShareStatus === 'VOIDED') {
+    throw httpError('Referral payout was voided and cannot be settled', 409);
+  }
+  if (payment.referrerShareStatus !== 'PENDING') {
+    throw httpError('Referral payout is not pending', 400);
   }
 
   payment.referrerShareStatus = 'SETTLED';

@@ -147,13 +147,14 @@ describe('XP and levels', () => {
 });
 
 describe('Daily quests', () => {
-  it('generates 3 primary + 1 bonus quest', async () => {
+  it('generates 3 primary quests (referral milestones replace daily bonus)', async () => {
+    process.env.FEATURE_REFERRAL_MILESTONES = 'true';
     const user = await createUser('q1');
     const status = getQuestStatus(user);
-    assert.equal(status.quests.length, 4);
+    assert.equal(status.quests.length, 3);
     assert.equal(status.primaryTotal, 3);
     assert.equal(status.quests.filter((q) => q.isPrimary).length, 3);
-    assert.equal(status.quests.filter((q) => !q.isPrimary).length, 1);
+    assert.equal(status.quests.filter((q) => !q.isPrimary).length, 0);
   });
 
   it('tracks tap progress and claims quest reward', async () => {

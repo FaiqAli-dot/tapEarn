@@ -1,6 +1,7 @@
 import User from '../models/User.js';
 import { awardPoints } from './pointsService.js';
 import { onTaps, onPointsEarned } from './questService.js';
+import { maybeCreditActiveReferral } from './referralMilestoneService.js';
 
 const MAX_TAPS_PER_REQUEST = 100;
 const MIN_TAP_INTERVAL_MS = 50;
@@ -85,6 +86,7 @@ export async function processSingleTap(telegramId) {
 
   await onTaps(telegramId, 1);
   await onPointsEarned(telegramId, pointsEarned);
+  await maybeCreditActiveReferral(telegramId);
 
   const refreshed = await User.findOne({ telegramId });
 
@@ -155,6 +157,7 @@ export async function processTapBatch(telegramId, requestedTapCount) {
 
   await onTaps(telegramId, tapCount);
   await onPointsEarned(telegramId, pointsEarned);
+  await maybeCreditActiveReferral(telegramId);
 
   const refreshed = await User.findOne({ telegramId });
 

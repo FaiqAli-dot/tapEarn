@@ -23,11 +23,17 @@ function buildMiniAppUrl(startParam) {
   return base;
 }
 
+function buildLegalUrl(path) {
+  const base = getFrontendBaseUrl();
+  if (!base) return null;
+  return `${base}${path.startsWith('/') ? path : `/${path}`}`;
+}
+
 function welcomeText(startParam) {
   const lines = [
-    'Welcome to TapEarn!',
+    'Welcome to YORZA!',
     '',
-    'Tap to earn points, invite friends, and climb the leaderboard.',
+    'Tap to earn closed-loop YP, invite friends, and climb the leaderboard.',
     '',
     'Open the Mini App below to start.'
   ];
@@ -39,7 +45,7 @@ function welcomeText(startParam) {
 }
 
 /**
- * Start Telegram bot polling for /start and Mini App launch button.
+ * Start Telegram bot polling for commands and Stars payment updates.
  * No-ops if TELEGRAM_BOT_TOKEN is missing (so API can still run in local mode).
  */
 export function startTelegramBot() {
@@ -78,7 +84,7 @@ export function startTelegramBot() {
           inline_keyboard: [
             [
               {
-                text: '🎮 Open TapEarn',
+                text: 'Open YORZA',
                 web_app: { url: miniAppUrl }
               }
             ]
@@ -107,15 +113,73 @@ export function startTelegramBot() {
       await bot.sendMessage(
         msg.chat.id,
         [
-          'TapEarn commands:',
+          'YORZA commands:',
           '/start — open the game',
           '/help — show this message',
+          '/paysupport — payment and refund help',
+          '/terms — terms of use',
+          '/privacy — privacy policy',
           '',
           'Invite friends with your referral link from inside the app.'
         ].join('\n')
       );
     } catch (error) {
       console.error('Bot /help handler error:', error.message);
+    }
+  });
+
+  bot.onText(/\/paysupport/, async (msg) => {
+    try {
+      const termsUrl = buildLegalUrl('/terms');
+      await bot.sendMessage(
+        msg.chat.id,
+        [
+          'YORZA payment support',
+          '',
+          'Membership is sold in Telegram Stars (100 Stars / 30 days).',
+          'Telegram processes Stars charges; YORZA support cannot reverse a charge without a refund review.',
+          '',
+          'To request a refund:',
+          '1. Reply here with your Telegram user id and approximate purchase time.',
+          '2. An admin reviews the request.',
+          '3. Approved refunds use Telegram refundStarPayment and revoke remaining days for that charge.',
+          '',
+          'YP (YORZA Points) are closed-loop in-app score only — not cash and not refundable as Stars.',
+          termsUrl ? `Terms: ${termsUrl}` : 'Terms: open /terms in the Mini App.',
+          '',
+          'Telegram Support cannot help with purchases made in this bot.'
+        ].join('\n')
+      );
+    } catch (error) {
+      console.error('Bot /paysupport handler error:', error.message);
+    }
+  });
+
+  bot.onText(/\/terms/, async (msg) => {
+    try {
+      const url = buildLegalUrl('/terms');
+      await bot.sendMessage(
+        msg.chat.id,
+        url
+          ? `YORZA Terms of Use:\n${url}`
+          : 'Terms page is not configured. Set FRONTEND_URL, then open /terms in the Mini App.'
+      );
+    } catch (error) {
+      console.error('Bot /terms handler error:', error.message);
+    }
+  });
+
+  bot.onText(/\/privacy/, async (msg) => {
+    try {
+      const url = buildLegalUrl('/privacy');
+      await bot.sendMessage(
+        msg.chat.id,
+        url
+          ? `YORZA Privacy Policy:\n${url}`
+          : 'Privacy page is not configured. Set FRONTEND_URL, then open /privacy in the Mini App.'
+      );
+    } catch (error) {
+      console.error('Bot /privacy handler error:', error.message);
     }
   });
 

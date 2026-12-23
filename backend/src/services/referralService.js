@@ -1,13 +1,61 @@
 import User from '../models/User.js';
 import Payment from '../models/Payment.js';
 import ReferralReward from '../models/ReferralReward.js';
+import { isFeatureEnabled, referralVelocityLimits } from '../config/featureFlags.js';
 import { awardPoints } from './pointsService.js';
 import { onReferralSuccess } from './questService.js';
 
 const REFERRAL_COMMISSION_RATE = 0.5;
 
+function httpError(message, status) {
+  const error = new Error(message);
+  error.status = status;
+  return error;
+}
+
+/**
+ * Enforce basic referral signup velocity (per referrer).
+ * Defaults: 3/hour and 10/day (UTC windows via joinedAt timestamps).
+ */
+export function checkReferralVelocity(referrer, now = new Date()) {
+  if (!isFeatureEnabled('FEATURE_REFERRAL_VELOCITY_LIMIT')) {
+    return { ok: true };
+  }
+
+  const { perHour, perDay } = referralVelocityLimits();
+  const referrals = Array.isArray(referrer.referrals) ? referrer.referrals : [];
+  const hourAgo = now.getTime() - 60 * 60 * 1000;
+  const dayAgo = now.getTime() - 24 * 60 * 60 * 1000;
+
+  const lastHour = referrals.filter((r) => {
+    const t = r.joinedAt ? new Date(r.joinedAt).getTime() : 0;
+    return t >= hourAgo;
+  }).length;
+  const lastDay = referrals.filter((r) => {
+    const t = r.joinedAt ? new Date(r.joinedAt).getTime() : 0;
+    return t >= dayAgo;
+  }).length;
+
+  if (lastHour >= perHour) {
+    return {
+      ok: false,
+      reason: 'velocity_hour',
+      message: `Too many invites in the last hour (max ${perHour}). Try again later.`
+    };
+  }
+  if (lastDay >= perDay) {
+    return {
+      ok: false,
+      reason: 'velocity_day',
+      message: `Too many invites in the last day (max ${perDay}). Try again later.`
+    };
+  }
+  return { ok: true, lastHour, lastDay };
+}
+
 /**
  * Apply referral on new user signup. Referrer is locked permanently.
+ * Does NOT count toward active-referral milestones (those require taps/level).
  */
 export async function applyReferralOnSignup(newUser, referralCode) {
   if (!referralCode || !newUser) {
@@ -31,6 +79,11 @@ export async function applyReferralOnSignup(newUser, referralCode) {
     return { applied: false, reason: 'self_referral' };
   }
 
+  const velocity = checkReferralVelocity(referrer);
+  if (!velocity.ok) {
+    throw httpError(velocity.message, 429);
+  }
+
   newUser.referredBy = referralCode;
   newUser.referrerId = referrer.telegramId;
 
@@ -48,6 +101,7 @@ export async function applyReferralOnSignup(newUser, referralCode) {
     await referrer.save();
   }
 
+  // Legacy daily quest progress only (milestones use active invitees separately).
   await onReferralSuccess(referrer.telegramId);
 
   return { applied: true, referrerId: referrer.telegramId };
@@ -162,4 +216,10 @@ export async function countPaidReferrals(telegramId) {
     telegramId: { $in: referredIds },
     hasCompletedFirstPayment: true
   });
+}
+
+export async function countActiveReferrals(telegramId) {
+  const user = await User.findOne({ telegramId });
+  if (!user) return 0;
+  return Number(user.activeReferralCount) || 0;
 }

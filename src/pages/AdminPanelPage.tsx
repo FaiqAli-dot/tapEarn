@@ -19,10 +19,11 @@ import {
   apiService,
   type AdminCampaign,
   type AdminCampaignStats,
-  type AdminReferralPayout
+  type AdminReferralPayout,
+  type AdminStarsRefund
 } from '../services/api'
 
-type Tab = 'ads' | 'videos' | 'payouts' | 'credentials'
+type Tab = 'ads' | 'videos' | 'payouts' | 'refunds' | 'credentials'
 
 interface VideoCodeRow {
   _id?: string
@@ -67,6 +68,7 @@ const AdminPanelPage: React.FC = () => {
   const [campaigns, setCampaigns] = useState<AdminCampaign[]>([])
   const [videos, setVideos] = useState<VideoCodeRow[]>([])
   const [payouts, setPayouts] = useState<AdminReferralPayout[]>([])
+  const [refunds, setRefunds] = useState<AdminStarsRefund[]>([])
   const [settleHashes, setSettleHashes] = useState<Record<string, string>>({})
   const [copiedWallet, setCopiedWallet] = useState<string | null>(null)
   const [editingAd, setEditingAd] = useState<Partial<AdminCampaign> | null>(null)
@@ -97,6 +99,11 @@ const AdminPanelPage: React.FC = () => {
   const refreshPayouts = useCallback(async () => {
     const list = await apiService.adminListReferralPayouts()
     setPayouts(list)
+  }, [])
+
+  const refreshRefunds = useCallback(async () => {
+    const list = await apiService.adminListStarsRefunds()
+    setRefunds(list)
   }, [])
 
   useEffect(() => {
@@ -132,7 +139,8 @@ const AdminPanelPage: React.FC = () => {
     refreshCampaigns().catch(() => showBanner('err', 'Failed to load campaigns'))
     refreshVideos().catch(() => showBanner('err', 'Failed to load video codes'))
     refreshPayouts().catch(() => showBanner('err', 'Failed to load referral payouts'))
-  }, [authed, refreshCampaigns, refreshVideos, refreshPayouts])
+    refreshRefunds().catch(() => showBanner('err', 'Failed to load Stars refunds'))
+  }, [authed, refreshCampaigns, refreshVideos, refreshPayouts, refreshRefunds])
 
   const payoutStatusLabel = (p: AdminReferralPayout) => {
     if (p.referrerShareStatus === 'SETTLED') return 'Settled'
@@ -147,6 +155,25 @@ const AdminPanelPage: React.FC = () => {
       window.setTimeout(() => setCopiedWallet(null), 2000)
     } catch {
       showBanner('err', 'Could not copy wallet')
+    }
+  }
+
+  const runRefundAction = async (
+    paymentId: string,
+    action: 'request' | 'reject' | 'approve'
+  ) => {
+    setBusy(true)
+    try {
+      if (action === 'request') await apiService.adminRequestStarsRefund(paymentId)
+      else if (action === 'reject') await apiService.adminRejectStarsRefund(paymentId)
+      else await apiService.adminApproveStarsRefund(paymentId)
+      showBanner('ok', `Refund ${action} succeeded`)
+      await refreshRefunds()
+      await refreshPayouts()
+    } catch (err: any) {
+      showBanner('err', err?.message || `Refund ${action} failed`)
+    } finally {
+      setBusy(false)
     }
   }
 
@@ -410,6 +437,7 @@ const AdminPanelPage: React.FC = () => {
               { id: 'ads' as Tab, label: 'Monetized ads', icon: Megaphone },
               { id: 'videos' as Tab, label: 'Video codes', icon: Video },
               { id: 'payouts' as Tab, label: 'Referral Payouts', icon: Coins },
+              { id: 'refunds' as Tab, label: 'Stars Refunds', icon: EyeOff },
               { id: 'credentials' as Tab, label: 'Credentials', icon: KeyRound }
             ] as const
           ).map(({ id, label, icon: Icon }) => (
@@ -845,6 +873,103 @@ const AdminPanelPage: React.FC = () => {
                     })}
                   </tbody>
                 </table>
+              </div>
+            )}
+          </section>
+        )}
+
+        {tab === 'refunds' && (
+          <section>
+            <div className="flex items-center justify-between mb-4 gap-3">
+              <div>
+                <h2 className="font-yorza-body text-lg font-semibold">Stars Refunds</h2>
+                <p className="text-xs text-white/40 mt-1">
+                  Request → approve runs Telegram refundStarPayment, clamps membership days for that
+                  charge, and voids any PENDING referral share.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  refreshRefunds().catch(() => showBanner('err', 'Failed to refresh refunds'))
+                }
+                className="px-3 py-2 text-sm border border-white/15 text-white/70 hover:border-yorza-cyan/50"
+              >
+                Refresh
+              </button>
+            </div>
+            {refunds.length === 0 ? (
+              <p className="text-white/40 text-sm">No confirmed Stars charges yet.</p>
+            ) : (
+              <div className="space-y-3">
+                {refunds.map((r) => (
+                  <div
+                    key={r.paymentId}
+                    className="border border-white/10 p-4 flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between"
+                  >
+                    <div className="text-sm space-y-1">
+                      <p className="font-mono text-xs text-white/50">{r.paymentId}</p>
+                      <p>
+                        User <span className="font-mono">{r.userId}</span> · {r.starsAmount ?? 100}{' '}
+                        Stars · {r.status} / refund {r.refundStatus}
+                      </p>
+                      <p className="text-xs text-white/40">
+                        Share: {r.referrerShareStars} ({r.referrerShareStatus}) · charge{' '}
+                        <span className="font-mono">{r.telegramPaymentChargeId || '—'}</span>
+                      </p>
+                      {r.refundStatus === 'PROCESSING' && (
+                        <p className="text-xs text-sky-300 border border-sky-400/40 bg-sky-400/10 px-2 py-1 mt-1">
+                          {r.refundProcessingStale
+                            ? 'Stale PROCESSING claim — safe to retry Approve.'
+                            : 'Refund in progress. Wait a few minutes before retrying.'}
+                        </p>
+                      )}
+                      {(r.settledReferralWarning ||
+                        r.refundLog?.some((e) => e.action === 'settled_referral_share_warning')) && (
+                        <p className="text-xs text-amber-300 border border-amber-400/40 bg-amber-400/10 px-2 py-1 mt-1">
+                          Warning: referral TON share was already SETTLED for this charge. Do not
+                          assume the Stars refund clawed back that payout.
+                        </p>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap gap-2 shrink-0">
+                      {r.status === 'CONFIRMED' &&
+                        (r.refundStatus === 'NONE' || r.refundStatus === 'REJECTED') && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => runRefundAction(r.paymentId, 'request')}
+                            className="px-3 py-1.5 text-xs border border-white/20"
+                          >
+                            Request
+                          </button>
+                        )}
+                      {(r.refundStatus === 'REQUESTED' ||
+                        (r.refundStatus === 'PROCESSING' && r.refundProcessingStale)) && (
+                        <>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => runRefundAction(r.paymentId, 'approve')}
+                            className="yorza-cta px-3 py-1.5 text-xs font-semibold text-black"
+                          >
+                            {r.refundStatus === 'PROCESSING' ? 'Retry Approve' : 'Approve'}
+                          </button>
+                          {r.refundStatus === 'REQUESTED' && (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => runRefundAction(r.paymentId, 'reject')}
+                              className="px-3 py-1.5 text-xs border border-white/20"
+                            >
+                              Reject
+                            </button>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  </div>
+                ))}
               </div>
             )}
           </section>

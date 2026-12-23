@@ -85,6 +85,12 @@ const userSchema = new mongoose.Schema({
   }],
   referralCode: { type: String, unique: true },
   hasCompletedFirstPayment: { type: Boolean, default: false },
+  /** Invitee counted toward referrer milestones (once, when active). */
+  referralActiveCredited: { type: Boolean, default: false },
+  referralActiveCreditedAt: { type: Date, default: null },
+  /** Referrer: number of invitees who became active (>=100 taps or level >=2). */
+  activeReferralCount: { type: Number, default: 0 },
+  referralMilestonesClaimed: [{ type: Number }],
   
   // Wallet integration
   walletAddress: String,
@@ -103,6 +109,9 @@ const userSchema = new mongoose.Schema({
   /** Open intent holding first-commission eligibility (cleared on FAIL/EXPIRE or after confirm). */
   tonFirstCommissionLockPaymentId: { type: mongoose.Schema.Types.ObjectId, ref: 'Payment', default: null },
   tonFirstCommissionLockAt: { type: Date, default: null },
+  /** Stars auto-renew membership tracking (Telegram subscription_period invoices). */
+  starsAutoRenewActive: { type: Boolean, default: false },
+  starsLastTelegramChargeId: { type: String, default: null },
   
   // Timestamps
   lastDailyReward: Date,
@@ -110,6 +119,17 @@ const userSchema = new mongoose.Schema({
   createdAt: { type: Date, default: Date.now },
   updatedAt: { type: Date, default: Date.now }
 });
+
+// Partial unique: only non-empty string walletAddress values must be unique.
+// null / missing / "" are not indexed. Run checkDuplicateWalletAddresses.js before deploy.
+userSchema.index(
+  { walletAddress: 1 },
+  {
+    name: 'walletAddress_partial_unique',
+    unique: true,
+    partialFilterExpression: { walletAddress: { $type: 'string', $gt: '' } }
+  }
+);
 
 // Update timestamps on save
 userSchema.pre('save', function(next) {
