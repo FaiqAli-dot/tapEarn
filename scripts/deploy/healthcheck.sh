@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 # YORZA API health probe — read-only. Never prints secrets.
 #
+# Hard-fails when /health reports unsafe production signals:
+#   - status != ok
+#   - auth.devAuthEnabled == true
+#   - auth.botTokenConfigured == false
+#
 # Usage:
 #   ./scripts/deploy/healthcheck.sh https://yorza.onrender.com
 #   ./scripts/deploy/healthcheck.sh https://yorza.onrender.com/health
@@ -51,18 +56,30 @@ with open(path, encoding="utf-8") as f:
     data = json.load(f)
 status = data.get("status")
 if status != "ok":
-    raise SystemExit(f"status={status!r}, expected 'ok'")
+    raise SystemExit(f"ERROR: status={status!r}, expected 'ok'")
 auth = data.get("auth") or {}
-# Soft warnings only — do not fail soft-launch health on these alone.
+errors = []
 if auth.get("devAuthEnabled") is True:
-    print("WARN: auth.devAuthEnabled is true (must be false in production)", file=sys.stderr)
+    errors.append("auth.devAuthEnabled is true (forbidden in production)")
 if auth.get("botTokenConfigured") is False:
-    print("WARN: auth.botTokenConfigured is false (bot will not poll)", file=sys.stderr)
-print("OK: health status=ok")
+    errors.append("auth.botTokenConfigured is false (bot will not poll)")
+if errors:
+    for e in errors:
+        print(f"ERROR: {e}", file=sys.stderr)
+    raise SystemExit(1)
+print("OK: health status=ok; bot configured; devAuth disabled")
 PY
   else
     if ! grep -q '"status"[[:space:]]*:[[:space:]]*"ok"' "$TMP"; then
       printf 'ERROR: response missing status ok\n' >&2
+      exit 1
+    fi
+    if grep -q '"devAuthEnabled"[[:space:]]*:[[:space:]]*true' "$TMP"; then
+      printf 'ERROR: auth.devAuthEnabled is true (forbidden in production)\n' >&2
+      exit 1
+    fi
+    if grep -q '"botTokenConfigured"[[:space:]]*:[[:space:]]*false' "$TMP"; then
+      printf 'ERROR: auth.botTokenConfigured is false (bot will not poll)\n' >&2
       exit 1
     fi
     printf 'OK: health status=ok (grep fallback)\n'

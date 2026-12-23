@@ -79,19 +79,25 @@ sudo $EDITOR /etc/yorza/backend.env
 # Fill from the Env Checklist below — placeholders only in docs.
 ```
 
-### 3. Process manager — systemd (preferred) or PM2
+### 3. Process manager — systemd only
 
-**systemd** unit `/etc/systemd/system/yorza-api.service`:
+Use a single systemd unit. Do **not** use PM2 for YORZA production: sourcing root-owned env into an interactive shell, global `npm i -g`, and mixed-user `pm2 startup` paths are easy to misconfigure (env leakage, reboot gaps, accidental second poller). systemd loads secrets via `EnvironmentFile` as the service user with no shell `source`.
+
+Unit `/etc/systemd/system/yorza-api.service`:
 
 ```ini
 [Unit]
 Description=YORZA API + Telegram bot
 After=network.target
+# Optional: run preflight before start (requires env already in EnvironmentFile)
+# ExecStartPre=/opt/yorza/app/scripts/deploy/preflight.sh
 
 [Service]
 Type=simple
 User=yorza
+Group=yorza
 WorkingDirectory=/opt/yorza/app/backend
+# Root-owned 0600 file; systemd injects vars into the process without a shell.
 EnvironmentFile=/etc/yorza/backend.env
 Environment=NODE_ENV=production
 ExecStart=/usr/bin/node src/index.js
@@ -99,31 +105,25 @@ Restart=on-failure
 RestartSec=5
 # One process must own bot polling — do not run a second replica with the same token.
 LimitNOFILE=65535
+NoNewPrivileges=true
 
 [Install]
 WantedBy=multi-user.target
 ```
 
 ```bash
+# Ensure the service user can read the env file (root:yorza 0640) or keep root:root 0600
+# and rely on systemd (it reads EnvironmentFile as root before dropping to User=).
+sudo chown root:root /etc/yorza/backend.env
+sudo chmod 600 /etc/yorza/backend.env
+
 sudo systemctl daemon-reload
 sudo systemctl enable --now yorza-api
 sudo systemctl status yorza-api
 journalctl -u yorza-api -f
 ```
 
-**PM2 alternative** (if preferred):
-
-```bash
-sudo npm i -g pm2
-cd /opt/yorza/app/backend
-# Load env without printing it
-set -a; source /etc/yorza/backend.env; set +a
-export NODE_ENV=production
-pm2 start src/index.js --name yorza-api
-pm2 save
-pm2 startup systemd -u yorza --hp /home/yorza
-```
-
+Reboot restore: `systemctl enable` is enough — no separate process manager dump/save step.
 ### 4. Reverse proxy + automatic HTTPS
 
 **Caddy** (automatic Let’s Encrypt) — `/etc/caddy/Caddyfile`:
@@ -194,10 +194,7 @@ App file logs use `LOG_FILE_PATH` (default `./logs/app.log` from env.example). P
 ```bash
 # Live process logs
 journalctl -u yorza-api -n 200 --no-pager
-# Or PM2
-pm2 logs yorza-api --lines 200
 ```
-
 ### 7. VPS capacity notes
 
 - **2 vCPU / 4 GB** is enough for soft-launch (5–10 friends) + Atlas-hosted Mongo.
@@ -252,59 +249,96 @@ Attach a custom domain in Render and update `FRONTEND_URL` CORS expectations + P
 - Enable TLS (Atlas default). Rotate the DB user password as part of secret rotation.
 - Never log the full URI (startup was hardened to avoid printing it).
 
-### IP allowlist
+### IP allowlist (VPS vs Render)
 
-- **Atlas:** Network Access → allow only the VPS egress IP **or** Render outbound IPs for your region. Avoid `0.0.0.0/0` except temporary break-glass (**owner decision**).
-- **Self-hosted:** bind Mongo to private interface; firewall deny public `27017`; use SSH tunnel or private VPC only.
+**VPS:** Atlas → Network Access → allow **only** that server’s stable egress IPv4/IPv6. Deny public Mongo ports on the VPS firewall.
+
+**Render + Atlas — do not assume regional outbound IPs are allowlistable:**
+
+| Approach | When to use | Notes |
+| --- | --- | --- |
+| **Render Static Outbound IPs** | Paid Render service with **Static Outbound IPs** enabled | Copy the exact IP list from the Render Dashboard (service → Networking / Static Outbound IPs). Add **those** addresses to Atlas Network Access. Without this feature, Render egress is **not** a fixed allowlist you can safely pin. |
+| **Atlas Private Endpoint / VPC peering** | Preferred for longer-term prod | Keeps Mongo off the public internet; **owner** sets up cloud networking/billing. |
+| **`0.0.0.0/0` on Atlas** | Not for soft-launch or production | Opens the cluster to the whole internet. Only as a short **owner-approved** break-glass with a dedicated DB user, strong password, TLS, and immediate removal after — never as standing policy. |
+
+Misleading patterns to avoid:
+
+- “Allow all Render IPs for the region” — those ranges change and are not a substitute for Static Outbound IPs or private networking.
+- Pinning a single guessed Render IP from one `curl ifconfig.me` run on a free/dynamic service — it will rotate and break deploys or tempt `0.0.0.0/0`.
+
+**Self-hosted Mongo:** bind to a private interface; firewall deny public `27017`; prefer SSH tunnel or private VPC only.
 
 ### Automated backups
 
 - **Atlas:** enable Continuous Backup / Cloud Backup for M10+; set retention ≥ 7 days for soft-launch; test restore into a **scratch** cluster monthly.
-- **Self-hosted:** nightly `mongodump` to encrypted object storage + weekly restore drill.
+- **Self-hosted / extra off-box copy:** nightly `mongodump` to encrypted object storage + weekly restore drill. **Never delete a local backup until the off-box copy’s integrity is verified.**
 
 ### Backup procedure (`mongodump`) — paper-tested commands
 
-Replace placeholders; never paste real URIs into chat logs.
+**Security rule:** do **not** pass the connection string on the process command line (`mongodump --uri='…'` appears in `ps` and shell history). Put the URI in a **root-owned `0600` config file** and pass `--config`. Never `echo` / `printf` the URI into chat logs.
+
+Create once (owner; values never committed):
 
 ```bash
-# Destination directory (local encrypted disk or mounted backup volume)
+# /etc/yorza/mongodump.conf — YAML/compatible tools config with a single uri line.
+# Example contents (store the real URI only on the host):
+#   uri: mongodb+srv://APP_USER:REDACTED@cluster/tapearn
+sudo install -m 600 /dev/null /etc/yorza/mongodump.conf
+sudo $EDITOR /etc/yorza/mongodump.conf
+```
+
+Dump + archive + **verify before delete**:
+
+```bash
 export BACKUP_DIR="/var/backups/yorza/$(date -u +%Y%m%dT%H%M%SZ)"
 mkdir -p "$BACKUP_DIR"
 
-# Dump (URI from env file — do not echo it)
-set -a; source /etc/yorza/backend.env; set +a
-mongodump --uri="$MONGODB_URI" --out="$BACKUP_DIR"
+# Credentials stay in the config file — not on argv.
+mongodump --config /etc/yorza/mongodump.conf --out="$BACKUP_DIR"
 
-# Optional compress
-tar -C "$(dirname "$BACKUP_DIR")" -czf "${BACKUP_DIR}.tar.gz" "$(basename "$BACKUP_DIR")"
-shred -u -n 0 "$BACKUP_DIR"/* 2>/dev/null || rm -rf "$BACKUP_DIR"
-# Upload ${BACKUP_DIR}.tar.gz to off-box storage, then shred the tarball locally after verify.
+ARCHIVE="${BACKUP_DIR}.tar.gz"
+tar -C "$(dirname "$BACKUP_DIR")" -czf "$ARCHIVE" "$(basename "$BACKUP_DIR")"
+sha256sum "$ARCHIVE" | tee "${ARCHIVE}.sha256"
+
+# Upload archive + checksum to off-box storage (example: S3-compatible).
+# Replace with your owner-approved tool; do not embed credentials on argv.
+#   rclone copy "$ARCHIVE" remote:yorza-backups/
+#   rclone copy "${ARCHIVE}.sha256" remote:yorza-backups/
+
+# --- Integrity gate (REQUIRED before deleting local copies) ---
+# 1) Re-download or compare remote checksum to local .sha256
+# 2) Confirm they match (example after fetching remote copy):
+#   sha256sum -c "${ARCHIVE}.sha256"
+# 3) Optional: restore drill into a scratch DB from the *remote* object
+# Only after steps 1–2 succeed, remove local dump/archive:
+#   shred -u -n 0 "$BACKUP_DIR"/* 2>/dev/null || rm -rf "$BACKUP_DIR"
+#   shred -u "$ARCHIVE" "${ARCHIVE}.sha256" 2>/dev/null || rm -f "$ARCHIVE" "${ARCHIVE}.sha256"
 ```
+
+If upload or checksum verification fails, **keep** the local archive and alert the owner — do not prune.
 
 ### Restore procedure (`mongorestore`)
 
-**Prefer restoring to a disposable database/cluster first.** Restoring over production is destructive.
+**Prefer restoring to a disposable database/cluster first.** Restoring over production is destructive. Same rule: use `--config`, never `--uri=…` on the command line.
 
 ```bash
-# Extract
+# Extract a verified archive (checksum already passed)
 tar -xzf /path/to/yorza-backup.tar.gz -C /tmp
-# Inspect dump folder name (often the DB name under the out dir)
-ls /tmp/*/
+ls /tmp/*/   # find dump root (often …/tapearn)
 
 # Restore into a NEW database name for verification
 mongorestore \
-  --uri="$MONGODB_URI" \
+  --config /etc/yorza/mongodump.conf \
   --nsFrom='tapearn.*' \
   --nsTo='tapearn_restore_test.*' \
   /tmp/<dump-root>/tapearn
 
 # Smoke-check document counts in tapearn_restore_test, then drop it.
 # Only after verification, restore into the live DB during a maintenance window:
-# mongorestore --uri="$MONGODB_URI" --drop /tmp/<dump-root>/tapearn
+# mongorestore --config /etc/yorza/mongodump.conf --drop /tmp/<dump-root>/tapearn
 ```
 
-Record: backup timestamp, operator, destination, restore drill result (pass/fail).
-
+Record: backup timestamp, operator, destination, checksum result, restore drill result (pass/fail).
 ---
 
 ## Complete environment checklist
@@ -318,8 +352,8 @@ Values below are **recommended production defaults** for soft-launch — not sec
 | --- | --- | --- |
 | `NODE_ENV` | `production` | Enables guardrails + bot polling default |
 | `PORT` | `3001` (or host-assigned) | Render sets `PORT` automatically — do not hardcode against it on Render |
-| `JWT_SECRET` | **Fresh** long random | Generate: `openssl rand -base64 48` (store only in secret manager). Rotate invalidates all sessions |
-| `TELEGRAM_BOT_TOKEN` | **NEW BotFather token** | Rotate — historical `backend/.env` existed in git (`d37f5be` / removed by `029d8a4`). Treat any old token as burned |
+| `JWT_SECRET` | **Fresh** long random | Generate: `openssl rand -base64 48` (store only in secret manager). Rotate invalidates all sessions. `preflight.sh` **hard-fails** on placeholders / length &lt; 32 |
+| `TELEGRAM_BOT_TOKEN` | **NEW BotFather token** | Required by `preflight.sh` (also accepts `BOT_TOKEN`). Rotate — historical `backend/.env` existed in git (`d37f5be` / removed by `029d8a4`). Treat any old token as burned |
 | `TELEGRAM_BOT_USERNAME` | `YORZAEARNBOT` (no `@`) | Public username |
 | `MONGODB_URI` | Atlas / self-hosted URI | No `USE_MEMORY_MONGO` |
 | `FRONTEND_URL` | `https://faiqali-dot.github.io/tapEarn/` | Trailing slash OK; bot strips it. Used for Mini App button + `/terms` `/privacy` links |
@@ -483,7 +517,6 @@ curl -fsS https://yorza.onrender.com/health | jq .
 | Host | Log location |
 | --- | --- |
 | systemd VPS | `journalctl -u yorza-api -f` |
-| PM2 | `pm2 logs yorza-api` |
 | Render | Dashboard → Logs |
 | App file log | `LOG_FILE_PATH` (default `./logs/app.log`) |
 
@@ -540,8 +573,8 @@ Inspected via `git log` / path history. **Do not** `git show` old blobs into tic
 
 | Script | Purpose |
 | --- | --- |
-| [`scripts/deploy/preflight.sh`](../scripts/deploy/preflight.sh) | Required-env presence check (names only), `check-duplicate-wallets`, optional health |
-| [`scripts/deploy/healthcheck.sh`](../scripts/deploy/healthcheck.sh) | `GET /health` assertion |
+| [`scripts/deploy/preflight.sh`](../scripts/deploy/preflight.sh) | Hard-fails on missing bot token / required env, weak `JWT_SECRET`, or `ALLOW_DEV_AUTH` / `USE_MEMORY_MONGO` / `TON_CHAIN_MOCK`; then `check-duplicate-wallets` + optional health |
+| [`scripts/deploy/healthcheck.sh`](../scripts/deploy/healthcheck.sh) | `GET /health`; hard-fails if `status≠ok`, `devAuthEnabled`, or missing bot config |
 | [`scripts/deploy/README.md`](../scripts/deploy/README.md) | Usage |
 
 ---
