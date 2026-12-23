@@ -16,7 +16,9 @@ import {
   ChevronRight,
   Wallet,
   History,
+  Shield,
 } from 'lucide-react'
+import ClanTagBadge from '../components/clan/ClanTagBadge'
 
 interface ProfileScreenProps {
   gameState: GameState
@@ -44,6 +46,8 @@ const ProfileScreen: React.FC<ProfileScreenProps> = ({ gameState, onSubscribe, s
   const [copied, setCopied] = useState(false)
   const [pointHistory, setPointHistory] = useState<PointHistoryEntry[]>([])
   const [historyLoading, setHistoryLoading] = useState(true)
+  const [clanTag, setClanTag] = useState<string | null>(null)
+  const [clanPrimary, setClanPrimary] = useState<string | undefined>(undefined)
 
   useEffect(() => {
     let cancelled = false
@@ -57,6 +61,20 @@ const ProfileScreen: React.FC<ProfileScreenProps> = ({ gameState, onSubscribe, s
       })
       .finally(() => {
         if (!cancelled) setHistoryLoading(false)
+      })
+    apiService
+      .getMyClan()
+      .then((mine) => {
+        if (cancelled) return
+        if (mine.clan?.tag) {
+          setClanTag(mine.clan.tag)
+          setClanPrimary(mine.clan.colors?.primary)
+        } else {
+          setClanTag(null)
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setClanTag(null)
       })
     return () => {
       cancelled = true
@@ -195,10 +213,37 @@ const ProfileScreen: React.FC<ProfileScreenProps> = ({ gameState, onSubscribe, s
             <User className="w-8 h-8 text-white" />
           </div>
           <div>
-            <h2 className="text-xl font-bold text-gray-800">{user?.firstName || 'Player'}</h2>
+            <div className="flex items-center gap-2">
+              <h2 className="text-xl font-bold text-gray-800">{user?.firstName || 'Player'}</h2>
+              {clanTag && <ClanTagBadge tag={clanTag} primary={clanPrimary} />}
+            </div>
             <p className="text-gray-600">@{user?.username || 'player'}</p>
           </div>
         </div>
+
+        <Link
+          to="/clans"
+          className="mt-4 flex items-center justify-between border border-white/10 px-3 py-2 hover:bg-white/[0.03]"
+        >
+          <div className="flex items-center gap-2">
+            <Shield className="w-4 h-4 text-[#e8c547]" />
+            <span className="text-sm text-white/80">
+              {clanTag ? `Clan [${clanTag}]` : 'Join or create a clan'}
+            </span>
+          </div>
+          <ChevronRight className="w-4 h-4 text-white/40" />
+        </Link>
+
+        <Link
+          to="/invite-friends"
+          className="mt-2 flex items-center justify-between border border-white/10 px-3 py-2 hover:bg-white/[0.03]"
+        >
+          <div className="flex items-center gap-2">
+            <Users className="w-4 h-4 text-[#e8c547]" />
+            <span className="text-sm text-white/80">Invite friends</span>
+          </div>
+          <ChevronRight className="w-4 h-4 text-white/40" />
+        </Link>
 
         <div className="bg-gradient-to-r from-purple-500 to-pink-500 p-4 rounded-lg text-white">
           <div className="flex items-center justify-between">

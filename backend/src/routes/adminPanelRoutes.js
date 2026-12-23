@@ -19,6 +19,11 @@ import {
   adminCancelBossEvent,
   adminSettleBossEvent
 } from '../controllers/adminBossController.js';
+import {
+  adminListClansHandler,
+  adminRenameClanHandler,
+  adminDisbandClanHandler
+} from '../controllers/clanController.js';
 
 const router = express.Router();
 
@@ -80,6 +85,20 @@ router.post(
   requireAuth,
   requireAdminPanel,
   adminSettleBossEvent
+);
+
+router.get('/clans', requireAuth, requireAdminPanel, adminListClansHandler);
+router.post(
+  '/clans/:id/rename',
+  requireAuth,
+  requireAdminPanel,
+  adminRenameClanHandler
+);
+router.post(
+  '/clans/:id/disband',
+  requireAuth,
+  requireAdminPanel,
+  adminDisbandClanHandler
 );
 
 export default router;

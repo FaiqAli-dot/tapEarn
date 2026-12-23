@@ -7,6 +7,8 @@ import {
   getContribution
 } from './bossEventService.js';
 import { BOSS_MILESTONE_PERCENTS, dealtHp } from '../constants/bossEvents.js';
+import { recordClanActivity } from './clanQuestService.js';
+import { clansEnabled } from './clanService.js';
 
 /**
  * Stamp newly crossed milestone reachedAt values on the boss document.
@@ -191,6 +193,12 @@ export async function applyBossDamage(userId, tapPower, validatedTapCount, now =
   }
 
   after = await stampCrossedMilestones(damageable._id, now);
+
+  if (appliedDamage > 0 && clansEnabled()) {
+    void recordClanActivity(userId, { bossDamage: appliedDamage }).catch((err) => {
+      console.error('Clan boss activity failed:', err?.message || err);
+    });
+  }
 
   // Per-user milestone grants for already-reached percents (covers late qualifiers
   // after a milestone's settledAt was stamped). Then bulk-settle when there is

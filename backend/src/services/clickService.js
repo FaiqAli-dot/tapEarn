@@ -5,6 +5,8 @@ import { onTaps, onPointsEarned } from './questService.js';
 import { maybeCreditActiveReferral } from './referralMilestoneService.js';
 import { attachBossToTapResult } from './bossDamageService.js';
 import { bossEventsEnabled } from './bossEventService.js';
+import { recordClanActivity } from './clanQuestService.js';
+import { clansEnabled } from './clanService.js';
 
 const MAX_TAPS_PER_REQUEST = 100;
 const MIN_TAP_INTERVAL_MS = 50;
@@ -94,6 +96,12 @@ export async function processSingleTap(telegramId) {
   await onTaps(telegramId, 1);
   await onPointsEarned(telegramId, pointsEarned);
   await maybeCreditActiveReferral(telegramId);
+  if (clansEnabled()) {
+    // Fire-and-forget — do not block tap latency on clan quest bookkeeping.
+    void recordClanActivity(telegramId, { taps: 1 }).catch((err) => {
+      console.error('Clan tap activity failed:', err?.message || err);
+    });
+  }
 
   // Member 2× tap power applies to boss damage; energy already gated above.
   const boss = bossEventsEnabled()
@@ -179,6 +187,12 @@ export async function processTapBatch(telegramId, requestedTapCount) {
   await onTaps(telegramId, tapCount);
   await onPointsEarned(telegramId, pointsEarned);
   await maybeCreditActiveReferral(telegramId);
+  if (clansEnabled()) {
+    // Fire-and-forget — do not block tap latency on clan quest bookkeeping.
+    void recordClanActivity(telegramId, { taps: tapCount }).catch((err) => {
+      console.error('Clan tap activity failed:', err?.message || err);
+    });
+  }
 
   // Damage = effectiveTapPower (member 2×) × validated taps; energy already gated.
   const perTapDamage = user.effectiveTapPower();

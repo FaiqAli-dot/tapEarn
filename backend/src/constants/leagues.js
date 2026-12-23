@@ -33,7 +33,9 @@ export const POINT_SOURCES = {
   LIFETIME_MILESTONE: 'LIFETIME_MILESTONE',
   LEADERBOARD_REWARD: 'LEADERBOARD_REWARD',
   /** Cooperative boss milestone YP — must NOT inflate weekly league season score. */
-  BOSS_EVENT: 'BOSS_EVENT'
+  BOSS_EVENT: 'BOSS_EVENT',
+  /** Clan weekly quest YP — must NOT inflate weekly league season score. */
+  CLAN_QUEST: 'CLAN_QUEST'
 };
 
 /**
