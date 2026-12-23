@@ -12,7 +12,8 @@ export const POINT_TYPES = [
   'QUEST_BONUS',
   'LEVEL_REWARD',
   'STREAK_MILESTONE',
-  'LIFETIME_MILESTONE'
+  'LIFETIME_MILESTONE',
+  'SEASON_REWARD'
 ];
 
 const pointTransactionSchema = new mongoose.Schema({
@@ -21,6 +22,13 @@ const pointTransactionSchema = new mongoose.Schema({
   type: { type: String, enum: POINT_TYPES, required: true },
   referenceId: { type: String, default: null },
   description: { type: String, default: '' },
+  /**
+   * Weekly-league season score bookkeeping (optional / backward-compatible).
+   * seasonScoreApplied is set true only after a successful season score increment
+   * (or after determining the tx is not season-eligible / zero score).
+   */
+  seasonScoreApplied: { type: Boolean, default: false },
+  seasonScoreAmount: { type: Number, default: null },
   createdAt: { type: Date, default: Date.now }
 });
 

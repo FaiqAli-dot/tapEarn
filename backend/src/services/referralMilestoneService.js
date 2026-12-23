@@ -1,5 +1,6 @@
 import User from '../models/User.js';
 import { isFeatureEnabled } from '../config/featureFlags.js';
+import { POINT_SOURCES } from '../constants/leagues.js';
 import {
   REFERRAL_ACTIVE_MILESTONES,
   REFERRAL_ACTIVE_MIN_LEVEL,
@@ -40,7 +41,8 @@ export async function maybeGrantReferralMilestones(referrerId) {
       'REFERRAL_MILESTONE',
       {
         referenceId: `referral-milestone-${milestone.count}`,
-        description: `Active referral milestone: ${milestone.count}`
+        description: `Active referral milestone: ${milestone.count}`,
+        source: POINT_SOURCES.REFERRAL_MILESTONE
       }
     );
 

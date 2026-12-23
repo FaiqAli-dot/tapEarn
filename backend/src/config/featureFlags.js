@@ -11,13 +11,14 @@ function parseBool(raw, defaultValue) {
   return defaultValue;
 }
 
-/** Defaults match backend/env.example Phase 0 section. */
+/** Defaults match backend/env.example Phase 0 / Phase 1 sections. */
 export const FEATURE_FLAG_DEFAULTS = {
   FEATURE_STARS_AUTO_RENEW: false,
   FEATURE_STARS_REFUND: true,
   FEATURE_REFERRAL_MILESTONES: true,
   FEATURE_REFERRAL_VELOCITY_LIMIT: true,
-  FEATURE_DISABLE_VIDEO_EARN: true
+  FEATURE_DISABLE_VIDEO_EARN: true,
+  FEATURE_WEEKLY_LEAGUES: true
 };
 
 export function isFeatureEnabled(name) {

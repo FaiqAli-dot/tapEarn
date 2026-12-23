@@ -1,4 +1,5 @@
 import User from '../models/User.js';
+import { POINT_SOURCES } from '../constants/leagues.js';
 import { awardPoints } from './pointsService.js';
 
 export const LIFETIME_MILESTONES = [
@@ -61,7 +62,8 @@ export async function checkLifetimeMilestones(userId) {
 
     const result = await awardPoints(userId, milestone.reward, 'LIFETIME_MILESTONE', {
       referenceId: `lifetime-${milestone.threshold}`,
-      description: `Lifetime milestone: ${milestone.threshold.toLocaleString()} YP earned`
+      description: `Lifetime milestone: ${milestone.threshold.toLocaleString()} YP earned`,
+      source: POINT_SOURCES.LIFETIME_MILESTONE
     });
 
     if (!result.duplicate) {

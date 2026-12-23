@@ -2,6 +2,7 @@ import User from '../models/User.js';
 import Payment from '../models/Payment.js';
 import ReferralReward from '../models/ReferralReward.js';
 import { isFeatureEnabled, referralVelocityLimits } from '../config/featureFlags.js';
+import { POINT_SOURCES } from '../constants/leagues.js';
 import { awardPoints } from './pointsService.js';
 import { onReferralSuccess } from './questService.js';
 
@@ -184,7 +185,8 @@ async function grantFirstPaymentReferralReward(payer, payment) {
 
     await awardPoints(referrer.telegramId, rewardAmount, 'REFERRAL', {
       referenceId: String(payment._id),
-      description: `50% referral reward from ${payer.telegramId} first payment`
+      description: `50% referral reward from ${payer.telegramId} first payment`,
+      source: POINT_SOURCES.REFERRAL
     });
 
     payment.referrerRewardGranted = true;
