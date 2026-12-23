@@ -114,6 +114,7 @@ const LeaguesScreen: React.FC = () => {
 
   const tier = data?.me?.tier || 'BRONZE'
   const tierStyle = TIER_STYLES[tier]
+  const joined = data?.me?.joined !== false && (data?.me?.score || 0) > 0
 
   const standings = useMemo(() => data?.standings || [], [data?.standings])
 
@@ -181,8 +182,11 @@ const LeaguesScreen: React.FC = () => {
             <div className="min-w-0">
               <p className={`font-semibold ${tierStyle.accent}`}>{tierStyle.label}</p>
               <p className="text-xs text-white/50 truncate">
-                Cohort #{(data.me.cohortIndex ?? 0) + 1} · Rank{' '}
-                {data.me.rank != null ? `#${data.me.rank}` : '—'}
+                {joined
+                  ? `Cohort #${(data.me.cohortIndex ?? 0) + 1} · Rank ${
+                      data.me.rank != null ? `#${data.me.rank}` : '—'
+                    }`
+                  : 'Not in a cohort yet'}
               </p>
             </div>
           </div>
@@ -197,18 +201,20 @@ const LeaguesScreen: React.FC = () => {
           <Clock className="w-4 h-4 text-[#e8c547]" />
           <span>Resets in {formatCountdown(remainingMs)}</span>
         </div>
-        <div className="mt-2 flex flex-wrap justify-center gap-2 text-[10px] uppercase tracking-wider">
-          {!data.zones?.promotionHidden && (
-            <span className="inline-flex items-center gap-1 px-2 py-1 rounded bg-emerald-500/15 text-emerald-300">
-              <ArrowUp className="w-3 h-3" /> Top {data.zones?.promoteCount ?? 10} promote
-            </span>
-          )}
-          {!data.zones?.relegationHidden && (
-            <span className="inline-flex items-center gap-1 px-2 py-1 rounded bg-rose-500/15 text-rose-300">
-              <ArrowDown className="w-3 h-3" /> Bottom {data.zones?.relegateCount ?? 10} relegated
-            </span>
-          )}
-        </div>
+        {joined && (
+          <div className="mt-2 flex flex-wrap justify-center gap-2 text-[10px] uppercase tracking-wider">
+            {!data.zones?.promotionHidden && (data.zones?.promoteCount ?? 0) > 0 && (
+              <span className="inline-flex items-center gap-1 px-2 py-1 rounded bg-emerald-500/15 text-emerald-300">
+                <ArrowUp className="w-3 h-3" /> Top {data.zones?.promoteCount ?? 10} promote
+              </span>
+            )}
+            {!data.zones?.relegationHidden && (data.zones?.relegateCount ?? 0) > 0 && (
+              <span className="inline-flex items-center gap-1 px-2 py-1 rounded bg-rose-500/15 text-rose-300">
+                <ArrowDown className="w-3 h-3" /> Bottom {data.zones?.relegateCount ?? 10} relegated
+              </span>
+            )}
+          </div>
+        )}
       </div>
 
       <AnimatePresence>
@@ -282,15 +288,17 @@ const LeaguesScreen: React.FC = () => {
       )}
 
       <div className="space-y-2">
-        {standings.length === 0 ? (
+        {!joined || standings.length === 0 ? (
           <div className="tg-card p-8 text-center text-white/50">
             <Trophy className="w-10 h-10 mx-auto mb-2 text-white/25" />
-            <p>Earn YP from taps or quests to join this week&apos;s cohort.</p>
+            <p>
+              Tap or complete a quest to join this week&apos;s league cohort.
+            </p>
           </div>
         ) : (
           standings.map((row, index) => (
             <motion.div
-              key={row.userId}
+              key={`r${row.rank}-${row.isMe ? 'me' : row.displayName}`}
               initial={{ opacity: 0, y: 8 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: Math.min(index * 0.02, 0.4) }}

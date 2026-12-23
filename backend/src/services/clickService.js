@@ -74,6 +74,7 @@ export async function processSingleTap(telegramId) {
     throw new Error('Not enough energy');
   }
 
+  const baseTapPower = Number(user.tapPower) || 1;
   const pointsEarned = user.effectiveTapPower();
   user.totalTaps += 1;
   await user.save();
@@ -83,7 +84,9 @@ export async function processSingleTap(telegramId) {
   const result = await awardPoints(telegramId, pointsEarned, 'CLICK', {
     referenceId: `tap-${user.totalTaps}`,
     description: 'Single tap',
-    source: POINT_SOURCES.TAP
+    source: POINT_SOURCES.TAP,
+    // League score excludes member 2× tap multiplier (cosmetic-only advantage).
+    scoreAmount: baseTapPower
   });
 
   await onTaps(telegramId, 1);
@@ -145,6 +148,7 @@ export async function processTapBatch(telegramId, requestedTapCount) {
     throw new Error('Not enough energy');
   }
 
+  const baseTapPower = Number(user.tapPower) || 1;
   const pointsEarned = tapCount * user.effectiveTapPower();
   const startTaps = user.totalTaps;
   user.totalTaps += tapCount;
@@ -155,7 +159,9 @@ export async function processTapBatch(telegramId, requestedTapCount) {
   await awardPoints(telegramId, pointsEarned, 'CLICK', {
     referenceId: `sync-${startTaps + 1}-${tapCount}`,
     description: `Synced ${tapCount} taps`,
-    source: POINT_SOURCES.TAP
+    source: POINT_SOURCES.TAP,
+    // League score excludes member 2× tap multiplier (cosmetic-only advantage).
+    scoreAmount: tapCount * baseTapPower
   });
 
   await onTaps(telegramId, tapCount);

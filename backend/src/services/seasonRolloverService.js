@@ -6,15 +6,16 @@ import {
   computeZoneSizes,
   nextTierDown,
   nextTierUp,
-  rewardForRank
+  rewardForRank,
+  POINT_SOURCES
 } from '../constants/leagues.js';
-import { POINT_SOURCES } from '../constants/leagues.js';
 import { getSeasonBounds } from '../utils/seasonTime.js';
 import { awardPoints } from './pointsService.js';
 import { isSubscriptionActive } from './subscriptionPerk.js';
 import {
   ensureCurrentSeason,
   ensureSeasonFor,
+  migrateSeasonEntryTier,
   rolloverStaleMs,
   sortEntriesForRanking,
   weeklyLeaguesEnabled
@@ -22,14 +23,21 @@ import {
 
 /**
  * Finalize ranks + outcomes for one cohort without granting rewards.
- * Pure helper — safe for unit tests.
+ * Entries with score <= 0 are excluded from zones/rewards (defensive).
  */
 export function finalizeCohortOutcomes(entries, tier) {
-  const sorted = sortEntriesForRanking(entries);
+  const scored = [];
+  const zeroScore = [];
+  for (const entry of entries) {
+    if ((Number(entry.score) || 0) > 0) scored.push(entry);
+    else zeroScore.push(entry);
+  }
+
+  const sorted = sortEntriesForRanking(scored);
   const size = sorted.length;
   const { promoteCount, relegateCount } = computeZoneSizes(size, tier);
 
-  return sorted.map((entry, index) => {
+  const finalized = sorted.map((entry, index) => {
     const rank = index + 1;
     let outcome = 'STAYED';
     let nextTier = tier;
@@ -46,16 +54,28 @@ export function finalizeCohortOutcomes(entries, tier) {
       entry,
       rank,
       outcome,
-      nextTier
+      nextTier,
+      skipReward: false
     };
   });
+
+  for (const entry of zeroScore) {
+    finalized.push({
+      entry,
+      rank: null,
+      outcome: 'STAYED',
+      nextTier: tier,
+      skipReward: true
+    });
+  }
+
+  return finalized;
 }
 
 async function claimSeasonForRollover(season, now = new Date()) {
   const staleMs = rolloverStaleMs();
   const staleCutoff = new Date(now.getTime() - staleMs);
 
-  // Fresh claim: ACTIVE → ROLLING_OVER
   let claimed = await Season.findOneAndUpdate(
     { _id: season._id, status: 'ACTIVE' },
     {
@@ -72,7 +92,6 @@ async function claimSeasonForRollover(season, now = new Date()) {
     return { season: claimed, claimed: true, recoveredStale: false };
   }
 
-  // Stale ROLLING_OVER reclaim (crash mid-rollover)
   claimed = await Season.findOneAndUpdate(
     {
       _id: season._id,
@@ -105,6 +124,10 @@ async function claimSeasonForRollover(season, now = new Date()) {
  * is set only after a successful (or duplicate) grant so a crash mid-grant can resume.
  */
 export async function grantSeasonReward(entry, rank, now = new Date()) {
+  if (entry.skipReward || (Number(entry.score) || 0) <= 0) {
+    return { duplicate: false, skipped: true, reason: 'zero_score' };
+  }
+
   if (entry.rewardGranted && entry.rewardTransactionId) {
     return { duplicate: true, entry };
   }
@@ -174,6 +197,21 @@ export async function grantSeasonReward(entry, rank, now = new Date()) {
 }
 
 /**
+ * If the user already joined the next season before rollover finished, move their
+ * entry to the newly computed tier while preserving score + firstScoreAt.
+ */
+async function migratePrematureNextSeasonEntry(userId, nextTier, now) {
+  const nextSeason = await ensureSeasonFor(now);
+  const entry = await SeasonEntry.findOne({
+    seasonId: nextSeason._id,
+    userId: String(userId)
+  });
+  if (!entry) return null;
+  if (entry.tier === nextTier) return entry;
+  return migrateSeasonEntryTier(entry, nextTier);
+}
+
+/**
  * Process all cohorts for a season that is already claimed as ROLLING_OVER.
  */
 export async function processSeasonRollover(season, now = new Date()) {
@@ -207,13 +245,15 @@ export async function processSeasonRollover(season, now = new Date()) {
         }
       );
 
-      const rewardResult = await grantSeasonReward(
-        { ...row.entry.toObject(), rank: row.rank },
-        row.rank,
-        now
-      );
-      if (rewardResult && !rewardResult.duplicate && !rewardResult.skipped) {
-        rewardsGranted += 1;
+      if (!row.skipReward && row.rank != null) {
+        const rewardResult = await grantSeasonReward(
+          { ...row.entry.toObject(), rank: row.rank, skipReward: row.skipReward },
+          row.rank,
+          now
+        );
+        if (rewardResult && !rewardResult.duplicate && !rewardResult.skipped) {
+          rewardsGranted += 1;
+        }
       }
 
       await User.updateOne(
@@ -221,11 +261,13 @@ export async function processSeasonRollover(season, now = new Date()) {
         { $set: { currentLeagueTier: row.nextTier } }
       );
 
+      // Boundary race: entry already created in the new season at the old tier.
+      await migratePrematureNextSeasonEntry(row.entry.userId, row.nextTier, now);
+
       processed += 1;
     }
   }
 
-  // Ensure the next (current) season exists for joiners after rollover.
   await ensureSeasonFor(now);
 
   const completed = await Season.findOneAndUpdate(
@@ -319,6 +361,9 @@ export async function runDueSeasonRollovers(now = new Date()) {
   return { enabled: true, rolled };
 }
 
+/** Alias used by seasonService lazy boundary calls. */
+export const rolloverDueSeasons = runDueSeasonRollovers;
+
 let rolloverIntervalHandle = null;
 
 /**
@@ -345,7 +390,6 @@ export function startSeasonRolloverScheduler(options = {}) {
     });
   };
 
-  // Kick once shortly after boot, then on interval.
   setTimeout(tick, 5_000);
   rolloverIntervalHandle = setInterval(tick, intervalMs);
   if (typeof rolloverIntervalHandle.unref === 'function') {

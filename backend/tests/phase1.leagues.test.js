@@ -1,5 +1,5 @@
 /**
- * Phase 1 — Weekly Leagues & Seasons.
+ * Phase 1 — Weekly Leagues & Seasons (incl. PR #24 review fixes).
  */
 import { describe, it, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
@@ -8,8 +8,13 @@ import request from 'supertest';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import { createApp } from '../src/app.js';
 import { signSessionToken } from '../src/middleware/auth.js';
-import { POINT_SOURCES } from '../src/constants/leagues.js';
-import { computeZoneSizes, applyMemberCosmetic, rewardForRank } from '../src/constants/leagues.js';
+import {
+  POINT_SOURCES,
+  COHORT_TARGET_SIZE,
+  computeZoneSizes,
+  applyMemberCosmetic,
+  rewardForRank
+} from '../src/constants/leagues.js';
 import { getSeasonBounds } from '../src/utils/seasonTime.js';
 import { awardPoints } from '../src/services/pointsService.js';
 import {
@@ -25,11 +30,11 @@ import {
   runDueSeasonRollovers,
   forceEndSeasonForTests
 } from '../src/services/seasonRolloverService.js';
+import { processTapBatch, resetTapRateLimits } from '../src/services/clickService.js';
 import User from '../src/models/User.js';
 import Season from '../src/models/Season.js';
 import SeasonEntry from '../src/models/SeasonEntry.js';
 import PointTransaction from '../src/models/PointTransaction.js';
-import { COHORT_TARGET_SIZE } from '../src/constants/leagues.js';
 
 let memoryServer;
 let app;
@@ -72,6 +77,7 @@ after(async () => {
 
 beforeEach(async () => {
   process.env.FEATURE_WEEKLY_LEAGUES = 'true';
+  resetTapRateLimits();
   await Promise.all([
     User.deleteMany({}),
     Season.deleteMany({}),
@@ -131,7 +137,7 @@ describe('awardPoints season score attribution', () => {
     const season = await Season.findOne({});
     assert.ok(season);
     const entry = await SeasonEntry.findOne({ userId: 'score-1', seasonId: season._id });
-    assert.equal(entry.score, 35); // 10 tap + 25 quest
+    assert.equal(entry.score, 35);
   });
 
   it('skips season score updates when FEATURE_WEEKLY_LEAGUES=false', async () => {
@@ -145,6 +151,76 @@ describe('awardPoints season score attribution', () => {
     assert.equal(await Season.countDocuments({}), 0);
     assert.equal(await SeasonEntry.countDocuments({}), 0);
   });
+
+  it('member and free user with identical taps get identical season score; member earns more YP', async () => {
+    await createUser('free-tap', { tapPower: 2, energy: 1000 });
+    await createUser('member-tap', {
+      tapPower: 2,
+      energy: 2000,
+      maxEnergy: 1000,
+      tonSubscriptionActive: true,
+      tonSubscriptionExpiresAt: new Date('2099-01-01')
+    });
+
+    await processTapBatch('free-tap', 10);
+    await processTapBatch('member-tap', 10);
+
+    const freeUser = await User.findOne({ telegramId: 'free-tap' });
+    const memberUser = await User.findOne({ telegramId: 'member-tap' });
+    assert.equal(freeUser.points, 20); // 10 * 2
+    assert.equal(memberUser.points, 40); // 10 * 2 * 2 member
+
+    const freeEntry = await SeasonEntry.findOne({ userId: 'free-tap' });
+    const memberEntry = await SeasonEntry.findOne({ userId: 'member-tap' });
+    assert.equal(freeEntry.score, 20); // 10 * base tapPower 2
+    assert.equal(memberEntry.score, 20); // same base score, no 2× advantage
+  });
+
+  it('retries season score on referenceId replay after a failed first apply', async () => {
+    await createUser('retry-1');
+
+    // First grant succeeds for YP; then we simulate a failed season-score apply
+    // by clearing the applied flag and wiping season state (as if addSeasonScore threw
+    // after the PointTransaction was created but before the score stuck).
+    const first = await awardPoints('retry-1', 11, 'CLICK', {
+      referenceId: 'retry-ref',
+      source: POINT_SOURCES.TAP,
+      scoreAmount: 11
+    });
+    assert.equal(first.duplicate, false);
+    const tx = first.transaction;
+    assert.ok(tx);
+
+    await PointTransaction.updateOne(
+      { _id: tx._id },
+      { $set: { seasonScoreApplied: false, seasonScoreAmount: 11 } }
+    );
+    await SeasonEntry.deleteMany({ userId: 'retry-1' });
+    await Season.deleteMany({});
+
+    const replay1 = await awardPoints('retry-1', 11, 'CLICK', {
+      referenceId: 'retry-ref',
+      source: POINT_SOURCES.TAP,
+      scoreAmount: 11
+    });
+    assert.equal(replay1.duplicate, true);
+
+    const entry = await SeasonEntry.findOne({ userId: 'retry-1' });
+    assert.ok(entry);
+    assert.equal(entry.score, 11);
+
+    const txAfter = await PointTransaction.findById(tx._id);
+    assert.equal(txAfter.seasonScoreApplied, true);
+
+    const replay2 = await awardPoints('retry-1', 11, 'CLICK', {
+      referenceId: 'retry-ref',
+      source: POINT_SOURCES.TAP,
+      scoreAmount: 11
+    });
+    assert.equal(replay2.duplicate, true);
+    const entry2 = await SeasonEntry.findOne({ userId: 'retry-1' });
+    assert.equal(entry2.score, 11); // no double-apply
+  });
 });
 
 describe('cohort assignment', () => {
@@ -153,8 +229,7 @@ describe('cohort assignment', () => {
     assert.equal(season.status, 'ACTIVE');
 
     for (let i = 0; i < COHORT_TARGET_SIZE; i += 1) {
-      const u = await createUser(`c-${i}`, { currentLeagueTier: undefined });
-      // Clear default so resolveJoinTier → BRONZE (schema default is BRONZE anyway)
+      const u = await createUser(`c-${i}`);
       const entry = await ensureSeasonEntry(season, u);
       assert.equal(entry.tier, 'BRONZE');
       assert.equal(entry.cohortIndex, 0);
@@ -182,18 +257,53 @@ describe('cohort assignment', () => {
     assert.equal(counts[0], 50);
     assert.equal(counts[1], 10);
   });
+
+  it('same-user concurrent ensureSeasonEntry does not leak cohortFill', async () => {
+    const season = await ensureCurrentSeason();
+    const user = await createUser('leak-1');
+
+    await Promise.all(
+      Array.from({ length: 12 }, () => ensureSeasonEntry(season, user))
+    );
+
+    assert.equal(await SeasonEntry.countDocuments({ userId: 'leak-1' }), 1);
+    const refreshed = await Season.findById(season._id);
+    assert.equal(refreshed.cohortFill.BRONZE.count, 1);
+  });
+
+  it('same-user concurrent awardPoints creates one SeasonEntry and cohortFill=1', async () => {
+    await createUser('conc-1');
+    await Promise.all(
+      Array.from({ length: 8 }, (_, i) =>
+        awardPoints('conc-1', 5, 'CLICK', {
+          referenceId: `conc-tap-${i}`,
+          source: POINT_SOURCES.TAP,
+          scoreAmount: 5
+        })
+      )
+    );
+
+    assert.equal(await SeasonEntry.countDocuments({ userId: 'conc-1' }), 1);
+    const season = await Season.findOne({});
+    assert.equal(season.cohortFill.BRONZE.count, 1);
+    const entry = await SeasonEntry.findOne({ userId: 'conc-1' });
+    assert.equal(entry.score, 40);
+  });
 });
 
 describe('zone sizing & rollover outcomes', () => {
-  it('small cohorts never overlap; promotion takes precedence', () => {
-    assert.deepEqual(computeZoneSizes(5, 'GOLD'), { promoteCount: 2, relegateCount: 2 });
-    assert.deepEqual(computeZoneSizes(3, 'GOLD'), { promoteCount: 1, relegateCount: 1 });
+  it('small-cohort cap (<40): 25% with min 1 when n>=2; no overlap; diamond/bronze bounds', () => {
+    assert.deepEqual(computeZoneSizes(0, 'GOLD'), { promoteCount: 0, relegateCount: 0 });
     assert.deepEqual(computeZoneSizes(1, 'GOLD'), { promoteCount: 0, relegateCount: 0 });
-    assert.deepEqual(computeZoneSizes(15, 'BRONZE'), { promoteCount: 7, relegateCount: 0 });
-    assert.deepEqual(computeZoneSizes(15, 'DIAMOND'), { promoteCount: 0, relegateCount: 7 });
-    assert.deepEqual(computeZoneSizes(20, 'GOLD'), { promoteCount: 10, relegateCount: 10 });
-    // Overlap guard: if somehow base were large, relegation shrinks
-    assert.deepEqual(computeZoneSizes(12, 'SILVER'), { promoteCount: 6, relegateCount: 6 });
+    assert.deepEqual(computeZoneSizes(2, 'GOLD'), { promoteCount: 1, relegateCount: 1 });
+    assert.deepEqual(computeZoneSizes(5, 'GOLD'), { promoteCount: 1, relegateCount: 1 });
+    assert.deepEqual(computeZoneSizes(3, 'GOLD'), { promoteCount: 1, relegateCount: 1 });
+    assert.deepEqual(computeZoneSizes(15, 'BRONZE'), { promoteCount: 3, relegateCount: 0 });
+    assert.deepEqual(computeZoneSizes(15, 'DIAMOND'), { promoteCount: 0, relegateCount: 3 });
+    assert.deepEqual(computeZoneSizes(20, 'GOLD'), { promoteCount: 5, relegateCount: 5 });
+    assert.deepEqual(computeZoneSizes(39, 'SILVER'), { promoteCount: 9, relegateCount: 9 });
+    assert.deepEqual(computeZoneSizes(40, 'GOLD'), { promoteCount: 10, relegateCount: 10 });
+    assert.deepEqual(computeZoneSizes(50, 'GOLD'), { promoteCount: 10, relegateCount: 10 });
   });
 
   it('deterministic tie-break: higher score, then earlier firstScoreAt, then userId', () => {
@@ -209,10 +319,41 @@ describe('zone sizing & rollover outcomes', () => {
     );
   });
 
-  it('full multi-tier / multi-cohort rollover: promote/relegate bounds + rewards once', async () => {
+  it('0-score entries receive no reward and are not relegated', async () => {
+    const season = await ensureCurrentSeason(new Date('2026-03-25T12:00:00.000Z'));
+    for (let i = 0; i < 5; i += 1) {
+      const id = `zs-${i}`;
+      await createUser(id, { currentLeagueTier: 'SILVER' });
+      await SeasonEntry.create({
+        seasonId: season._id,
+        seasonKey: season.seasonKey,
+        userId: id,
+        tier: 'SILVER',
+        cohortIndex: 0,
+        score: i === 4 ? 0 : 50 - i,
+        firstScoreAt: i === 4 ? null : new Date(Date.UTC(2026, 2, 23, i, 0, 0))
+      });
+    }
+
+    await forceEndSeasonForTests(season._id, new Date('2026-03-22T00:00:00.000Z'));
+    await rolloverSeason(season._id, new Date('2026-03-30T00:01:00.000Z'));
+
+    const zero = await SeasonEntry.findOne({ userId: 'zs-4' });
+    assert.equal(zero.outcome, 'STAYED');
+    assert.equal(zero.rank, null);
+    assert.equal(zero.rewardGranted, false);
+    assert.equal(zero.rewardYp, 0);
+    assert.equal((await User.findOne({ telegramId: 'zs-4' })).currentLeagueTier, 'SILVER');
+
+    // Bottom scored player among 4 scored: floor(4*0.25)=1 → relegate 1
+    const bottom = await SeasonEntry.findOne({ userId: 'zs-3' });
+    assert.equal(bottom.outcome, 'RELEGATED');
+    assert.ok(bottom.rewardGranted);
+  });
+
+  it('full multi-tier / multi-cohort rollover with scaled rewards', async () => {
     const season = await ensureCurrentSeason(new Date('2026-03-25T12:00:00.000Z'));
 
-    // Bronze cohort 0: 12 players (small) — promote 6, no relegation
     for (let i = 0; i < 12; i += 1) {
       const id = `br-${i}`;
       await createUser(id, { currentLeagueTier: 'BRONZE' });
@@ -227,7 +368,6 @@ describe('zone sizing & rollover outcomes', () => {
       });
     }
 
-    // Diamond cohort 0: 8 players — no promotion, relegate 4
     for (let i = 0; i < 8; i += 1) {
       const id = `di-${i}`;
       await createUser(id, { currentLeagueTier: 'DIAMOND' });
@@ -242,7 +382,6 @@ describe('zone sizing & rollover outcomes', () => {
       });
     }
 
-    // Gold cohort with 25 for standard bands
     for (let i = 0; i < 25; i += 1) {
       const id = `go-${i}`;
       await createUser(id, {
@@ -266,20 +405,24 @@ describe('zone sizing & rollover outcomes', () => {
     assert.equal(first.skipped, false);
     assert.equal(first.season.status, 'COMPLETED');
 
+    // Bronze n=12 → promote floor(12*0.25)=3
     const bronzeTop = await SeasonEntry.findOne({ userId: 'br-0' });
     assert.equal(bronzeTop.outcome, 'PROMOTED');
     assert.equal(bronzeTop.rank, 1);
-    const bronzeUser = await User.findOne({ telegramId: 'br-0' });
-    assert.equal(bronzeUser.currentLeagueTier, 'SILVER');
+    assert.equal((await User.findOne({ telegramId: 'br-0' })).currentLeagueTier, 'SILVER');
+    assert.equal(bronzeTop.rewardYp, rewardForRank('BRONZE', 1).yp);
+    assert.equal(bronzeTop.rewardYp, 500);
 
     const bronzeBottom = await SeasonEntry.findOne({ userId: 'br-11' });
-    assert.equal(bronzeBottom.outcome, 'STAYED'); // no relegation from bronze
+    assert.equal(bronzeBottom.outcome, 'STAYED');
     assert.equal((await User.findOne({ telegramId: 'br-11' })).currentLeagueTier, 'BRONZE');
 
     const diamondTop = await SeasonEntry.findOne({ userId: 'di-0' });
-    assert.equal(diamondTop.outcome, 'STAYED'); // no promotion above diamond
+    assert.equal(diamondTop.outcome, 'STAYED');
+    assert.equal(diamondTop.rewardYp, 2500);
     assert.equal((await User.findOne({ telegramId: 'di-0' })).currentLeagueTier, 'DIAMOND');
 
+    // Diamond n=8 → relegate floor(8*0.25)=2
     const diamondBottom = await SeasonEntry.findOne({ userId: 'di-7' });
     assert.equal(diamondBottom.outcome, 'RELEGATED');
     assert.equal((await User.findOne({ telegramId: 'di-7' })).currentLeagueTier, 'PLATINUM');
@@ -290,20 +433,15 @@ describe('zone sizing & rollover outcomes', () => {
     assert.equal(goldChamp.rewardGranted, true);
     assert.ok(goldChamp.isMemberCosmetic);
     assert.ok(String(goldChamp.rewardBadge).endsWith('-member'));
-    assert.equal(goldChamp.rewardYp, rewardForRank('GOLD', 1).yp);
+    assert.equal(goldChamp.rewardYp, 1000);
 
     const goldNonMember = await SeasonEntry.findOne({ userId: 'go-1' });
     assert.equal(goldNonMember.rewardYp, rewardForRank('GOLD', 2).yp);
     assert.equal(goldNonMember.isMemberCosmetic, false);
-    assert.ok(!String(goldNonMember.rewardBadge || '').endsWith('-member'));
-
-    // Member and non-member same YP for same band (#1 vs would-be same)
-    assert.equal(goldChamp.rewardYp, rewardForRank('GOLD', 1).yp);
 
     const rewardTxCount = await PointTransaction.countDocuments({ type: 'SEASON_REWARD' });
     assert.equal(rewardTxCount, 12 + 8 + 25);
 
-    // Second rollover is idempotent — no extra YP / txs
     const second = await rolloverSeason(season._id, new Date('2026-03-30T00:02:00.000Z'));
     assert.equal(second.skipped, true);
     assert.equal(second.reason, 'already_completed');
@@ -312,22 +450,75 @@ describe('zone sizing & rollover outcomes', () => {
       rewardTxCount
     );
 
-    // Season reward YP must not leak into the next season's score
     const nextSeason = await ensureCurrentSeason(new Date('2026-03-30T12:00:00.000Z'));
     assert.notEqual(String(nextSeason._id), String(season._id));
-    const nextEntry = await SeasonEntry.findOne({
-      userId: 'go-0',
-      seasonId: nextSeason._id
-    });
-    // User may not have an entry yet until they score or open leagues
-    if (nextEntry) {
-      assert.equal(nextEntry.score, 0);
-    }
     await addSeasonScore('go-0', 7, POINT_SOURCES.TAP, new Date('2026-03-30T12:00:00.000Z'));
-    // Direct SEASON_REWARD-style credit path via awardPoints already excluded;
-    // verify next season score is only the TAP we just added.
     const scored = await SeasonEntry.findOne({ userId: 'go-0', seasonId: nextSeason._id });
     assert.equal(scored.score, 7);
+  });
+
+  it('boundary race: pre-rollover new-season entry migrates to promoted tier with score kept', async () => {
+    const oldSeason = await ensureCurrentSeason(new Date('2026-03-25T12:00:00.000Z'));
+    await createUser('bound-1', { currentLeagueTier: 'BRONZE' });
+    await SeasonEntry.create({
+      seasonId: oldSeason._id,
+      seasonKey: oldSeason.seasonKey,
+      userId: 'bound-1',
+      tier: 'BRONZE',
+      cohortIndex: 0,
+      score: 999,
+      firstScoreAt: new Date('2026-03-23T01:00:00.000Z')
+    });
+    // Fill enough so bound-1 is #1 and promotes (n=2 → promote 1)
+    await createUser('bound-2', { currentLeagueTier: 'BRONZE' });
+    await SeasonEntry.create({
+      seasonId: oldSeason._id,
+      seasonKey: oldSeason.seasonKey,
+      userId: 'bound-2',
+      tier: 'BRONZE',
+      cohortIndex: 0,
+      score: 10,
+      firstScoreAt: new Date('2026-03-24T01:00:00.000Z')
+    });
+
+    await forceEndSeasonForTests(oldSeason._id, new Date('2026-03-22T00:00:00.000Z'));
+
+    // After Monday 00:00, before rollover: user taps into the NEW season at old tier.
+    const monday = new Date('2026-03-30T00:05:00.000Z');
+    const newSeason = await ensureCurrentSeason(monday);
+    assert.notEqual(String(newSeason._id), String(oldSeason._id));
+    assert.equal(newSeason.seasonKey, '2026-03-30');
+
+    await SeasonEntry.create({
+      seasonId: newSeason._id,
+      seasonKey: newSeason.seasonKey,
+      userId: 'bound-1',
+      tier: 'BRONZE', // wrong — still old tier
+      cohortIndex: 0,
+      score: 42,
+      firstScoreAt: new Date('2026-03-30T00:06:00.000Z')
+    });
+    // Manually bump cohort fill as if allocate happened
+    await Season.updateOne(
+      { _id: newSeason._id },
+      { $set: { 'cohortFill.BRONZE.count': 1 } }
+    );
+
+    const result = await rolloverSeason(oldSeason._id, monday);
+    assert.equal(result.skipped, false);
+
+    const migrated = await SeasonEntry.findOne({
+      userId: 'bound-1',
+      seasonId: newSeason._id
+    });
+    assert.equal(migrated.tier, 'SILVER');
+    assert.equal(migrated.score, 42);
+    assert.ok(migrated.firstScoreAt);
+    assert.equal(
+      new Date(migrated.firstScoreAt).toISOString(),
+      '2026-03-30T00:06:00.000Z'
+    );
+    assert.equal((await User.findOne({ telegramId: 'bound-1' })).currentLeagueTier, 'SILVER');
   });
 
   it('concurrent rollover claims grant rewards exactly once', async () => {
@@ -369,6 +560,7 @@ describe('member cosmetic only', () => {
     const member = applyMemberCosmetic(base, true);
     const free = applyMemberCosmetic(base, false);
     assert.equal(member.yp, free.yp);
+    assert.equal(member.yp, 1400);
     assert.equal(member.isMemberCosmetic, true);
     assert.equal(free.isMemberCosmetic, false);
     assert.ok(member.badge.endsWith('-member'));
@@ -377,7 +569,24 @@ describe('member cosmetic only', () => {
 });
 
 describe('GET /api/leagues', () => {
-  it('returns current standings + lastSeasonResult; history newest first', async () => {
+  it('does not create a SeasonEntry on view; returns joined:false preview', async () => {
+    await createUser('view-1', { username: 'viewer' });
+    const before = await SeasonEntry.countDocuments({ userId: 'view-1' });
+    assert.equal(before, 0);
+
+    const current = await request(app)
+      .get('/api/leagues/current')
+      .set(auth('view-1'));
+    assert.equal(current.status, 200);
+    assert.equal(current.body.data.enabled, true);
+    assert.equal(current.body.data.me.joined, false);
+    assert.equal(current.body.data.me.score, 0);
+    assert.equal(current.body.data.me.rank, null);
+    assert.deepEqual(current.body.data.standings, []);
+    assert.equal(await SeasonEntry.countDocuments({ userId: 'view-1' }), 0);
+  });
+
+  it('returns current standings without raw userId + lastSeasonResult; history newest first', async () => {
     await createUser('api-1', { username: 'leaguehero' });
     await awardPoints('api-1', 42, 'CLICK', {
       referenceId: 'api-tap',
@@ -390,13 +599,19 @@ describe('GET /api/leagues', () => {
     assert.equal(current.status, 200);
     assert.equal(current.body.success, true);
     assert.equal(current.body.data.enabled, true);
+    assert.equal(current.body.data.me.joined, true);
     assert.equal(current.body.data.me.score, 42);
     assert.equal(current.body.data.me.tier, 'BRONZE');
     assert.ok(Array.isArray(current.body.data.standings));
     assert.ok(current.body.data.standings.some((s) => s.isMe && s.score === 42));
     assert.ok(current.body.data.season.remainingMs >= 0);
 
-    // Seed a completed prior season result
+    for (const row of current.body.data.standings) {
+      assert.equal(Object.prototype.hasOwnProperty.call(row, 'userId'), false);
+      assert.ok(typeof row.displayName === 'string');
+      assert.ok(typeof row.rank === 'number');
+    }
+
     const prevKey = '2026-03-16';
     const prevSeason = await Season.create({
       seasonKey: prevKey,
@@ -415,7 +630,7 @@ describe('GET /api/leagues', () => {
       rank: 3,
       outcome: 'PROMOTED',
       rewardGranted: true,
-      rewardYp: 45,
+      rewardYp: 450,
       rewardBadge: 'season-silver-top3',
       rewardFrame: 'season-silver-podium'
     });
@@ -425,7 +640,7 @@ describe('GET /api/leagues', () => {
       .set(auth('api-1'));
     assert.equal(current2.body.data.lastSeasonResult.rank, 3);
     assert.equal(current2.body.data.lastSeasonResult.outcome, 'PROMOTED');
-    assert.equal(current2.body.data.lastSeasonResult.rewardYp, 45);
+    assert.equal(current2.body.data.lastSeasonResult.rewardYp, 450);
 
     const hist = await request(app)
       .get('/api/leagues/history')

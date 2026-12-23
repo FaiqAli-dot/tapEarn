@@ -58,6 +58,18 @@ export async function ensureCurrentSeason(now = new Date()) {
   return ensureSeasonFor(now);
 }
 
+/**
+ * Run due rollovers before mutating the current season (lazy boundary safety).
+ * Dynamic import avoids a circular module init with seasonRolloverService.
+ */
+export async function rolloverDueSeasons(now = new Date()) {
+  if (!weeklyLeaguesEnabled()) {
+    return { enabled: false, rolled: [] };
+  }
+  const { runDueSeasonRollovers } = await import('./seasonRolloverService.js');
+  return runDueSeasonRollovers(now);
+}
+
 function readCohortFill(season, tier) {
   const fill = season.cohortFill?.[tier];
   return {
@@ -76,7 +88,6 @@ export async function allocateCohortSlot(seasonId, tier) {
   }
 
   for (let attempt = 0; attempt < 25; attempt += 1) {
-    // Prefer joining an open cohort with room.
     let updated = await Season.findOneAndUpdate(
       {
         _id: seasonId,
@@ -90,14 +101,12 @@ export async function allocateCohortSlot(seasonId, tier) {
       return readCohortFill(updated, tier).index;
     }
 
-    // Open cohort is full (or missing) — try to advance with optimistic lock.
     const season = await Season.findById(seasonId);
     if (!season) throw new Error('Season not found');
 
     const fill = readCohortFill(season, tier);
 
     if (fill.count < COHORT_TARGET_SIZE) {
-      // Race: count dropped or init race — retry join.
       continue;
     }
 
@@ -126,6 +135,26 @@ export async function allocateCohortSlot(seasonId, tier) {
 }
 
 /**
+ * Release a previously allocated open-cohort slot (best-effort).
+ * Only decrements when `cohortIndex` is still the season's open cohort index.
+ */
+export async function releaseCohortSlot(seasonId, tier, cohortIndex) {
+  if (!LEAGUE_TIERS.includes(tier)) return null;
+  return Season.findOneAndUpdate(
+    {
+      _id: seasonId,
+      [`cohortFill.${tier}.index`]: cohortIndex,
+      [`cohortFill.${tier}.count`]: { $gt: 0 }
+    },
+    {
+      $inc: { [`cohortFill.${tier}.count`]: -1 },
+      $set: { updatedAt: new Date() }
+    },
+    { new: true }
+  );
+}
+
+/**
  * Resolve starting tier for a user joining a season.
  * Mid-season first-timers / missing tier → BRONZE.
  */
@@ -137,6 +166,7 @@ export function resolveJoinTier(user) {
 
 /**
  * Ensure a SeasonEntry exists for (season, user). Assigns cohort on first create.
+ * On duplicate-key races, releases the just-allocated cohort slot so cohortFill never leaks.
  */
 export async function ensureSeasonEntry(season, user) {
   const userId = String(user.telegramId);
@@ -158,6 +188,7 @@ export async function ensureSeasonEntry(season, user) {
       joinedAt: new Date()
     });
   } catch (error) {
+    await releaseCohortSlot(season._id, tier, cohortIndex).catch(() => null);
     if (error.code === 11000) {
       const raced = await SeasonEntry.findOne({ seasonId: season._id, userId });
       if (raced) return raced;
@@ -167,14 +198,50 @@ export async function ensureSeasonEntry(season, user) {
 }
 
 /**
- * Credit season-eligible YP into the user's current-season entry.
- * No-op when feature flag is off or source is not season-eligible.
+ * Migrate a premature new-season entry to the post-rollover tier.
+ * Preserves score + firstScoreAt; reallocates cohort in the target tier.
+ */
+export async function migrateSeasonEntryTier(entry, nextTier) {
+  if (!entry || !nextTier || entry.tier === nextTier) return entry;
+
+  const oldTier = entry.tier;
+  const oldCohort = entry.cohortIndex;
+  const newCohort = await allocateCohortSlot(entry.seasonId, nextTier);
+
+  const updated = await SeasonEntry.findOneAndUpdate(
+    { _id: entry._id, tier: oldTier },
+    {
+      $set: {
+        tier: nextTier,
+        cohortIndex: newCohort,
+        updatedAt: new Date()
+      }
+    },
+    { new: true }
+  );
+
+  if (updated) {
+    await releaseCohortSlot(entry.seasonId, oldTier, oldCohort).catch(() => null);
+    return updated;
+  }
+
+  // Lost race — release the unused new slot.
+  await releaseCohortSlot(entry.seasonId, nextTier, newCohort).catch(() => null);
+  return SeasonEntry.findById(entry._id);
+}
+
+/**
+ * Credit season-eligible score into the user's current-season entry.
+ * Runs due rollovers first so Monday-boundary joins land in the correct tier.
+ * Creates SeasonEntry only on first eligible score (scoreAmount > 0).
  */
 export async function addSeasonScore(userId, amount, source, now = new Date()) {
   if (!weeklyLeaguesEnabled()) return null;
   if (!isSeasonScoreSource(source)) return null;
   const delta = Number(amount);
   if (!Number.isFinite(delta) || delta <= 0) return null;
+
+  await rolloverDueSeasons(now);
 
   const season = await ensureCurrentSeason(now);
   if (season.status !== 'ACTIVE') return null;
@@ -186,7 +253,6 @@ export async function addSeasonScore(userId, amount, source, now = new Date()) {
   const scoredAt = now instanceof Date ? now : new Date(now);
   const entryId = entry._id;
 
-  // Prefer setting firstScoreAt on the first credit (null → date).
   entry = await SeasonEntry.findOneAndUpdate(
     { _id: entryId, firstScoreAt: null },
     {
@@ -239,23 +305,86 @@ function sanitizeDisplayName(user) {
   return full || 'Player';
 }
 
+function buildStandings(sorted, userId, promoteCount, relegateCount, now) {
+  const cohortSize = sorted.length;
+  return sorted.map((e, index) => {
+    const u = e._user;
+    const rank = index + 1;
+    return {
+      rank,
+      displayName: sanitizeDisplayName(u),
+      score: e.score || 0,
+      isMe: String(e.userId) === String(userId),
+      isMember: u ? isSubscriptionActive(u, now) : false,
+      badge: (u?.earnedBadges || []).slice(-1)[0] || null,
+      frame: (u?.earnedFrames || []).slice(-1)[0] || null,
+      inPromotionZone: promoteCount > 0 && rank <= promoteCount,
+      inRelegationZone:
+        relegateCount > 0 && rank > cohortSize - relegateCount
+    };
+  });
+}
+
 /**
  * Build GET /api/leagues/current payload for an authenticated user.
+ * Read-only when the user has not yet scored this season (no SeasonEntry created).
  */
 export async function getCurrentLeagueView(userId, now = new Date()) {
   if (!weeklyLeaguesEnabled()) {
     return { enabled: false, feature: 'FEATURE_WEEKLY_LEAGUES' };
   }
 
+  await rolloverDueSeasons(now);
+
   const season = await ensureCurrentSeason(now);
   const user = await User.findOne({ telegramId: String(userId) });
   if (!user) throw new Error('User not found');
 
-  const entry = await ensureSeasonEntry(season, user);
+  const lastSeasonResult = await getLastSeasonResult(userId, season.seasonKey);
+  const previewTier = resolveJoinTier(user);
+
+  const entry = await SeasonEntry.findOne({
+    seasonId: season._id,
+    userId: String(userId)
+  });
+  const joined = Boolean(entry && (Number(entry.score) || 0) > 0);
+
+  if (!joined) {
+    return {
+      enabled: true,
+      season: {
+        id: String(season._id),
+        seasonKey: season.seasonKey,
+        startsAt: season.startsAt,
+        endsAt: season.endsAt,
+        remainingMs: remainingMsUntil(season.endsAt, now),
+        status: season.status
+      },
+      me: {
+        tier: previewTier,
+        cohortIndex: null,
+        score: 0,
+        rank: null,
+        currentLeagueTier: user.currentLeagueTier || 'BRONZE',
+        joined: false
+      },
+      zones: {
+        promoteCount: 0,
+        relegateCount: 0,
+        cohortSize: 0,
+        promotionHidden: previewTier === 'DIAMOND',
+        relegationHidden: previewTier === 'BRONZE'
+      },
+      standings: [],
+      lastSeasonResult
+    };
+  }
+
   const cohortEntries = await SeasonEntry.find({
     seasonId: season._id,
     tier: entry.tier,
-    cohortIndex: entry.cohortIndex
+    cohortIndex: entry.cohortIndex,
+    score: { $gt: 0 }
   });
 
   const sorted = sortEntriesForRanking(cohortEntries);
@@ -268,26 +397,11 @@ export async function getCurrentLeagueView(userId, now = new Date()) {
     'telegramId username firstName lastName tonSubscriptionActive tonSubscriptionExpiresAt earnedBadges earnedFrames'
   );
   const userMap = new Map(users.map((u) => [String(u.telegramId), u]));
+  for (const e of sorted) {
+    e._user = userMap.get(String(e.userId));
+  }
 
-  const standings = sorted.map((e, index) => {
-    const u = userMap.get(String(e.userId));
-    const rank = index + 1;
-    return {
-      rank,
-      userId: e.userId,
-      displayName: sanitizeDisplayName(u),
-      score: e.score || 0,
-      isMe: String(e.userId) === String(userId),
-      isMember: u ? isSubscriptionActive(u, now) : false,
-      badge: (u?.earnedBadges || []).slice(-1)[0] || null,
-      frame: (u?.earnedFrames || []).slice(-1)[0] || null,
-      inPromotionZone: promoteCount > 0 && rank <= promoteCount,
-      inRelegationZone:
-        relegateCount > 0 && rank > cohortSize - relegateCount
-    };
-  });
-
-  const lastSeasonResult = await getLastSeasonResult(userId, season.seasonKey);
+  const standings = buildStandings(sorted, userId, promoteCount, relegateCount, now);
 
   return {
     enabled: true,
@@ -304,7 +418,8 @@ export async function getCurrentLeagueView(userId, now = new Date()) {
       cohortIndex: entry.cohortIndex,
       score: entry.score || 0,
       rank: myRank,
-      currentLeagueTier: user.currentLeagueTier || 'BRONZE'
+      currentLeagueTier: user.currentLeagueTier || 'BRONZE',
+      joined: true
     },
     zones: {
       promoteCount,
@@ -320,11 +435,9 @@ export async function getCurrentLeagueView(userId, now = new Date()) {
 
 export async function getLastSeasonResult(userId, currentSeasonKey) {
   const prevKey = getPreviousSeasonKey(
-    // Derive from current season Monday so history is stable mid-week.
     currentSeasonKey ? new Date(`${currentSeasonKey}T00:00:00.000Z`) : new Date()
   );
 
-  // Prefer the immediately previous season; fall back to newest completed entry.
   let entry = await SeasonEntry.findOne({
     userId: String(userId),
     seasonKey: prevKey,

@@ -7,7 +7,7 @@ export const LEAGUE_TIERS = ['BRONZE', 'SILVER', 'GOLD', 'PLATINUM', 'DIAMOND'];
 
 export const COHORT_TARGET_SIZE = 50;
 
-/** Default promotion / relegation band size for cohorts with >= 20 players. */
+/** Promotion / relegation band size for cohorts with >= 40 scored players. */
 export const ZONE_SIZE = 10;
 
 export const SEASON_OUTCOMES = ['PROMOTED', 'STAYED', 'RELEGATED'];
@@ -35,44 +35,44 @@ export const POINT_SOURCES = {
 };
 
 /**
- * Modest closed-loop YP + cosmetic ids by tier and rank band.
+ * Closed-loop YP + cosmetic ids by tier and rank band (~10× prior table).
  * Members receive the same YP; badge/frame use the *-member variant.
  */
 export const SEASON_REWARD_TABLE = {
   BRONZE: {
-    1: { yp: 50, badge: 'season-bronze-1', frame: 'season-bronze-champion' },
-    '2-3': { yp: 30, badge: 'season-bronze-top3', frame: 'season-bronze-podium' },
-    '4-10': { yp: 20, badge: 'season-bronze-promo', frame: 'season-bronze-frame' },
-    '11-25': { yp: 10, badge: 'season-bronze-mid', frame: null },
-    participation: { yp: 5, badge: 'season-bronze-play', frame: null }
+    1: { yp: 500, badge: 'season-bronze-1', frame: 'season-bronze-champion' },
+    '2-3': { yp: 300, badge: 'season-bronze-top3', frame: 'season-bronze-podium' },
+    '4-10': { yp: 200, badge: 'season-bronze-promo', frame: 'season-bronze-frame' },
+    '11-25': { yp: 100, badge: 'season-bronze-mid', frame: null },
+    participation: { yp: 50, badge: 'season-bronze-play', frame: null }
   },
   SILVER: {
-    1: { yp: 75, badge: 'season-silver-1', frame: 'season-silver-champion' },
-    '2-3': { yp: 45, badge: 'season-silver-top3', frame: 'season-silver-podium' },
-    '4-10': { yp: 30, badge: 'season-silver-promo', frame: 'season-silver-frame' },
-    '11-25': { yp: 15, badge: 'season-silver-mid', frame: null },
-    participation: { yp: 8, badge: 'season-silver-play', frame: null }
+    1: { yp: 750, badge: 'season-silver-1', frame: 'season-silver-champion' },
+    '2-3': { yp: 450, badge: 'season-silver-top3', frame: 'season-silver-podium' },
+    '4-10': { yp: 300, badge: 'season-silver-promo', frame: 'season-silver-frame' },
+    '11-25': { yp: 150, badge: 'season-silver-mid', frame: null },
+    participation: { yp: 80, badge: 'season-silver-play', frame: null }
   },
   GOLD: {
-    1: { yp: 100, badge: 'season-gold-1', frame: 'season-gold-champion' },
-    '2-3': { yp: 60, badge: 'season-gold-top3', frame: 'season-gold-podium' },
-    '4-10': { yp: 40, badge: 'season-gold-promo', frame: 'season-gold-frame' },
-    '11-25': { yp: 20, badge: 'season-gold-mid', frame: null },
-    participation: { yp: 10, badge: 'season-gold-play', frame: null }
+    1: { yp: 1000, badge: 'season-gold-1', frame: 'season-gold-champion' },
+    '2-3': { yp: 600, badge: 'season-gold-top3', frame: 'season-gold-podium' },
+    '4-10': { yp: 400, badge: 'season-gold-promo', frame: 'season-gold-frame' },
+    '11-25': { yp: 200, badge: 'season-gold-mid', frame: null },
+    participation: { yp: 100, badge: 'season-gold-play', frame: null }
   },
   PLATINUM: {
-    1: { yp: 140, badge: 'season-platinum-1', frame: 'season-platinum-champion' },
-    '2-3': { yp: 85, badge: 'season-platinum-top3', frame: 'season-platinum-podium' },
-    '4-10': { yp: 55, badge: 'season-platinum-promo', frame: 'season-platinum-frame' },
-    '11-25': { yp: 25, badge: 'season-platinum-mid', frame: null },
-    participation: { yp: 12, badge: 'season-platinum-play', frame: null }
+    1: { yp: 1400, badge: 'season-platinum-1', frame: 'season-platinum-champion' },
+    '2-3': { yp: 850, badge: 'season-platinum-top3', frame: 'season-platinum-podium' },
+    '4-10': { yp: 550, badge: 'season-platinum-promo', frame: 'season-platinum-frame' },
+    '11-25': { yp: 250, badge: 'season-platinum-mid', frame: null },
+    participation: { yp: 120, badge: 'season-platinum-play', frame: null }
   },
   DIAMOND: {
-    1: { yp: 200, badge: 'season-diamond-1', frame: 'season-diamond-champion' },
-    '2-3': { yp: 120, badge: 'season-diamond-top3', frame: 'season-diamond-podium' },
-    '4-10': { yp: 75, badge: 'season-diamond-top10', frame: 'season-diamond-frame' },
-    '11-25': { yp: 35, badge: 'season-diamond-mid', frame: null },
-    participation: { yp: 15, badge: 'season-diamond-play', frame: null }
+    1: { yp: 2500, badge: 'season-diamond-1', frame: 'season-diamond-champion' },
+    '2-3': { yp: 1200, badge: 'season-diamond-top3', frame: 'season-diamond-podium' },
+    '4-10': { yp: 750, badge: 'season-diamond-top10', frame: 'season-diamond-frame' },
+    '11-25': { yp: 350, badge: 'season-diamond-mid', frame: null },
+    participation: { yp: 150, badge: 'season-diamond-play', frame: null }
   }
 };
 
@@ -94,19 +94,28 @@ export function nextTierDown(tier) {
 }
 
 /**
- * Promotion / relegation zone sizes for a cohort of `size` players in `tier`.
+ * Promotion / relegation zone sizes for a cohort of `size` scored players in `tier`.
  *
- * Rules:
- * - Cohorts with size >= 20 use ZONE_SIZE (10) for each applicable zone.
- * - Smaller cohorts use Math.floor(size / 2) as the base zone size so zones
- *   never claim more than half the roster each.
- * - DIAMOND never promotes; BRONZE never relegates.
- * - If promote + relegate would exceed size, relegation shrinks first
+ * Exact formula:
+ * - n <= 1 → base = 0 (no promote / relegate)
+ * - 2 <= n < 40 → base = max(1, min(10, floor(n * 0.25)))
+ * - n >= 40 → base = ZONE_SIZE (10)
+ * - DIAMOND: promoteCount = 0
+ * - BRONZE: relegateCount = 0
+ * - If promoteCount + relegateCount > n, relegation shrinks first
  *   (promotion takes precedence). Zones never overlap.
  */
 export function computeZoneSizes(size, tier) {
   const n = Math.max(0, Number(size) || 0);
-  const base = n >= 20 ? ZONE_SIZE : Math.floor(n / 2);
+  let base = 0;
+  if (n <= 1) {
+    base = 0;
+  } else if (n < 40) {
+    base = Math.max(1, Math.min(ZONE_SIZE, Math.floor(n * 0.25)));
+  } else {
+    base = ZONE_SIZE;
+  }
+
   let promoteCount = tier === 'DIAMOND' ? 0 : base;
   let relegateCount = tier === 'BRONZE' ? 0 : base;
   if (promoteCount + relegateCount > n) {

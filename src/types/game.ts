@@ -179,7 +179,6 @@ export type SeasonOutcome = 'PROMOTED' | 'STAYED' | 'RELEGATED'
 
 export interface LeagueStanding {
   rank: number
-  userId: string
   displayName: string
   score: number
   isMe: boolean
@@ -215,10 +214,11 @@ export interface LeagueCurrentData {
   }
   me?: {
     tier: LeagueTier
-    cohortIndex: number
+    cohortIndex: number | null
     score: number
     rank: number | null
     currentLeagueTier: LeagueTier
+    joined?: boolean
   }
   zones?: {
     promoteCount: number
