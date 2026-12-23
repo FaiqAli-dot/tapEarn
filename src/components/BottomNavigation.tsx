@@ -1,7 +1,7 @@
 import React from 'react'
 import { Link } from 'react-router-dom'
 import { motion } from 'framer-motion'
-import { Home, Coins, Users, Medal, User } from 'lucide-react'
+import { Home, Coins, Medal, Shield, User } from 'lucide-react'
 
 interface NavItem {
   path: string
@@ -12,7 +12,7 @@ interface NavItem {
 const navItems: NavItem[] = [
   { path: '/', label: 'Home', icon: Home },
   { path: '/daily-earn', label: 'Earn', icon: Coins },
-  { path: '/invite-friends', label: 'Invite', icon: Users },
+  { path: '/clans', label: 'Clans', icon: Shield },
   { path: '/leagues', label: 'Leagues', icon: Medal },
   { path: '/profile', label: 'You', icon: User },
 ]

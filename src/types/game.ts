@@ -259,6 +259,79 @@ export interface AdminBossEvent {
   createdBy?: string | null
 }
 
+export type ClanRole = 'LEADER' | 'OFFICER' | 'MEMBER'
+export type ClanJoinMode = 'INVITE_ONLY' | 'OPEN_APPLICATION'
+
+export interface ClanColors {
+  id: string
+  primary: string
+  secondary: string
+}
+
+export interface ClanMemberView {
+  memberKey: string
+  displayName: string
+  role: ClanRole
+  joinedAt: string
+  isMe: boolean
+  isMember?: boolean
+}
+
+export interface ClanSummary {
+  id: string
+  name: string
+  tag: string
+  emblem: string
+  colors: ClanColors
+  description: string
+  joinMode: ClanJoinMode
+  memberCount: number
+  memberCap: number
+  status?: string
+  inviteCode?: string
+  createdAt?: string
+  members?: ClanMemberView[]
+  seasonScore?: number
+  seasonKey?: string | null
+  myRole?: ClanRole | null
+}
+
+export interface ClanQuestView {
+  questId: string
+  title: string
+  description: string
+  metric: string
+  target: number
+  progress: number
+  rawProgress?: number
+  complete: boolean
+  claimed: boolean
+  claimable: boolean
+  ypReward: number
+  cosmeticId: string | null
+  weekKey: string
+}
+
+export interface ClanLeaderboardEntry {
+  rank: number
+  name: string
+  tag: string
+  emblem: string
+  colors: ClanColors
+  memberCount: number
+  seasonScore: number
+}
+
+export interface AdminClanRow extends ClanSummary {
+  leaderUserId?: string
+  auditLog?: Array<{
+    action: string
+    actor: string
+    at: string
+    detail?: string
+  }>
+}
+
 export type SeasonOutcome = 'PROMOTED' | 'STAYED' | 'RELEGATED'
 
 export interface LeagueStanding {

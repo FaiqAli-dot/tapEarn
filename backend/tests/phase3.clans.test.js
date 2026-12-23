@@ -1,0 +1,600 @@
+/**
+ * Phase 3 — Clans (backend + contracts).
+ */
+import { describe, it, before, after, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import mongoose from 'mongoose';
+import request from 'supertest';
+import { MongoMemoryServer } from 'mongodb-memory-server';
+import { createApp } from '../src/app.js';
+import { signSessionToken } from '../src/middleware/auth.js';
+import { ADMIN_PANEL_TOKEN_TYPE } from '../src/constants/adminPanel.js';
+import { bootstrapAdminPanelUser } from '../src/services/adminPanelService.js';
+import { POINT_SOURCES } from '../src/constants/leagues.js';
+import { awardPoints } from '../src/services/pointsService.js';
+import { ensureCurrentSeason, ensureSeasonEntry } from '../src/services/seasonService.js';
+import { applyReferralOnSignup } from '../src/services/referralService.js';
+import { recordPayment } from '../src/services/referralService.js';
+import {
+  CLAN_CREATE_YP_COST,
+  CLAN_MEMBER_CAP,
+  createClan,
+  joinClanByCode,
+  leaveClan,
+  promoteMember,
+  demoteMember,
+  kickMemberByUserId,
+  computeClanSeasonScore,
+  getClanLeaderboard
+} from '../src/services/clanService.js';
+import {
+  recordClanActivity,
+  claimClanQuest,
+  getClanQuests,
+  currentWeekKey
+} from '../src/services/clanQuestService.js';
+import { CLAN_QUEST_DEFS } from '../src/services/clanConstants.js';
+import User from '../src/models/User.js';
+import Clan from '../src/models/Clan.js';
+import ClanMember from '../src/models/ClanMember.js';
+import ClanApplication from '../src/models/ClanApplication.js';
+import ClanQuest from '../src/models/ClanQuest.js';
+import ClanReport from '../src/models/ClanReport.js';
+import Season from '../src/models/Season.js';
+import SeasonEntry from '../src/models/SeasonEntry.js';
+import PointTransaction from '../src/models/PointTransaction.js';
+import ReferralReward from '../src/models/ReferralReward.js';
+import AdminPanelUser from '../src/models/AdminPanelUser.js';
+
+const PANEL_USER = 'clanadmin';
+const PANEL_PASS = 'clan-admin-pass-1';
+
+let memoryServer;
+let app;
+
+function auth(telegramId) {
+  return {
+    Authorization: `Bearer ${signSessionToken({ telegramId: String(telegramId) })}`
+  };
+}
+
+function panelAuth(panelUserId = 'panel-1') {
+  return {
+    Authorization: `Bearer ${signSessionToken({
+      type: ADMIN_PANEL_TOKEN_TYPE,
+      panelUserId: String(panelUserId),
+      username: PANEL_USER
+    })}`
+  };
+}
+
+function assertNoRawTelegramIds(payload, knownIds = []) {
+  const raw = typeof payload === 'string' ? payload : JSON.stringify(payload);
+  assert.ok(!/"telegramId"\s*:/.test(raw), 'payload must not include telegramId keys');
+  // Public clan payloads must not expose membership userId fields.
+  assert.ok(!/"userId"\s*:/.test(raw), 'payload must not include userId keys');
+  for (const id of knownIds) {
+    // Avoid false positives from substrings inside ObjectIds / tokens.
+    const re = new RegExp(`"${id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"`);
+    assert.ok(!re.test(raw), `payload must not leak telegram id ${id}`);
+  }
+}
+
+async function createUser(telegramId, overrides = {}) {
+  const user = new User({
+    telegramId: String(telegramId),
+    username: overrides.username || `u${telegramId}`,
+    firstName: 'P3',
+    points: overrides.points ?? 100_000,
+    energy: overrides.energy ?? 1000,
+    maxEnergy: overrides.maxEnergy ?? 1000,
+    tapPower: overrides.tapPower ?? 1,
+    ...overrides
+  });
+  await user.save();
+  return user;
+}
+
+async function makeStarsMember(telegramId) {
+  const expires = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+  await User.updateOne(
+    { telegramId: String(telegramId) },
+    {
+      $set: {
+        tonSubscriptionActive: true,
+        tonSubscriptionExpiresAt: expires,
+        tonSubscriptionActivatedAt: new Date()
+      }
+    }
+  );
+}
+
+before(async () => {
+  process.env.NODE_ENV = 'test';
+  process.env.JWT_SECRET = 'phase3-jwt-secret';
+  process.env.ALLOW_DEV_AUTH = 'true';
+  process.env.RATE_LIMIT_MAX_REQUESTS = '100000';
+  process.env.FEATURE_CLANS = 'true';
+  process.env.FEATURE_WEEKLY_LEAGUES = 'true';
+  process.env.FEATURE_BOSS_EVENTS = 'true';
+  process.env.FEATURE_DISABLE_VIDEO_EARN = 'true';
+  process.env.ADMIN_PANEL_BOOTSTRAP_USERNAME = PANEL_USER;
+  process.env.ADMIN_PANEL_BOOTSTRAP_PASSWORD = PANEL_PASS;
+
+  memoryServer = await MongoMemoryServer.create();
+  await mongoose.connect(memoryServer.getUri('phase3'));
+  app = createApp();
+  await bootstrapAdminPanelUser();
+});
+
+after(async () => {
+  await mongoose.disconnect();
+  if (memoryServer) await memoryServer.stop();
+});
+
+beforeEach(async () => {
+  process.env.FEATURE_CLANS = 'true';
+  await Promise.all([
+    User.deleteMany({}),
+    Clan.deleteMany({}),
+    ClanMember.deleteMany({}),
+    ClanApplication.deleteMany({}),
+    ClanQuest.deleteMany({}),
+    ClanReport.deleteMany({}),
+    Season.deleteMany({}),
+    SeasonEntry.deleteMany({}),
+    PointTransaction.deleteMany({}),
+    ReferralReward.deleteMany({})
+  ]);
+});
+
+describe('FEATURE_CLANS flag', () => {
+  it('returns 503 across clan routes when FEATURE_CLANS=false', async () => {
+    process.env.FEATURE_CLANS = 'false';
+    await createUser('flag-1');
+
+    const routes = [
+      ['get', '/api/clans'],
+      ['get', '/api/clans/me'],
+      ['get', '/api/clans/leaderboard'],
+      ['post', '/api/clans']
+    ];
+
+    for (const [method, path] of routes) {
+      const res = await request(app)[method](path).set(auth('flag-1')).send({
+        name: 'Nope',
+        tag: 'NOPE'
+      });
+      assert.equal(res.status, 503, path);
+      assert.equal(res.body.feature, 'FEATURE_CLANS');
+      assert.equal(res.body.enabled, false);
+    }
+  });
+});
+
+describe('clan create / join / membership', () => {
+  it('Stars members create free; non-members pay CLAN_CREATE_YP_COST atomically', async () => {
+    await createUser('free-1', { points: 10 });
+    await makeStarsMember('free-1');
+    const free = await createClan('free-1', { name: 'Free Clan', tag: 'FREE' });
+    assert.equal(free.creationCost, 0);
+    const afterFree = await User.findOne({ telegramId: 'free-1' });
+    assert.equal(afterFree.points, 10);
+
+    await createUser('pay-1', { points: CLAN_CREATE_YP_COST });
+    const paid = await createClan('pay-1', { name: 'Paid Clan', tag: 'PAID' });
+    assert.equal(paid.creationCost, CLAN_CREATE_YP_COST);
+    const afterPaid = await User.findOne({ telegramId: 'pay-1' });
+    assert.equal(afterPaid.points, 0);
+
+    await createUser('broke-1', { points: CLAN_CREATE_YP_COST - 1 });
+    await assert.rejects(
+      () => createClan('broke-1', { name: 'Broke', tag: 'BRK' }),
+      (err) => err.code === 'INSUFFICIENT_YP' || err.status === 402
+    );
+  });
+
+  it('enforces one clan per user and invite join', async () => {
+    await createUser('leader-a', { points: CLAN_CREATE_YP_COST });
+    await createUser('joiner-a', { points: 0 });
+    const created = await createClan('leader-a', { name: 'Alpha', tag: 'ALP' });
+    const code = created.clan.inviteCode;
+
+    const joined = await joinClanByCode('joiner-a', code);
+    assert.equal(joined.tag, 'ALP');
+    assert.equal(joined.memberCount, 2);
+
+    await assert.rejects(
+      () => createClan('joiner-a', { name: 'Second', tag: 'SEC' }),
+      (err) => err.code === 'ALREADY_IN_CLAN' || err.status === 409
+    );
+  });
+
+  it('enforces 30-member cap including concurrent joins', async () => {
+    await createUser('cap-leader', { points: CLAN_CREATE_YP_COST });
+    const created = await createClan('cap-leader', { name: 'Full House', tag: 'FULL' });
+    const clanId = created.clan.id;
+    const code = created.clan.inviteCode;
+
+    // Fill to 29 (leader + 28)
+    for (let i = 0; i < CLAN_MEMBER_CAP - 2; i += 1) {
+      const id = `cap-pre-${i}`;
+      await createUser(id, { points: 0 });
+      await joinClanByCode(id, code);
+    }
+
+    const clanBefore = await Clan.findById(clanId);
+    assert.equal(clanBefore.memberCount, CLAN_MEMBER_CAP - 1);
+
+    // One slot left — race many joiners
+    const racers = [];
+    for (let i = 0; i < 8; i += 1) {
+      const id = `cap-race-${i}`;
+      await createUser(id, { points: 0 });
+      racers.push(id);
+    }
+
+    const results = await Promise.allSettled(
+      racers.map((id) => joinClanByCode(id, code))
+    );
+    const fulfilled = results.filter((r) => r.status === 'fulfilled');
+    const rejected = results.filter((r) => r.status === 'rejected');
+    assert.equal(fulfilled.length, 1);
+    assert.equal(rejected.length, racers.length - 1);
+
+    const clanAfter = await Clan.findById(clanId);
+    assert.equal(clanAfter.memberCount, CLAN_MEMBER_CAP);
+    const active = await ClanMember.countDocuments({ clanId, status: 'ACTIVE' });
+    assert.equal(active, CLAN_MEMBER_CAP);
+  });
+
+  it('enforces 24h leave cooldown on re-join/create', async () => {
+    await createUser('cd-leader', { points: CLAN_CREATE_YP_COST * 2 });
+    await createUser('cd-member', { points: CLAN_CREATE_YP_COST });
+    const a = await createClan('cd-leader', { name: 'Cooldown A', tag: 'CDA' });
+    await joinClanByCode('cd-member', a.clan.inviteCode);
+    await leaveClan('cd-member');
+
+    const member = await User.findOne({ telegramId: 'cd-member' });
+    assert.ok(member.clanLeaveCooldownUntil);
+    assert.ok(member.clanLeaveCooldownUntil.getTime() > Date.now());
+
+    await assert.rejects(
+      () => joinClanByCode('cd-member', a.clan.inviteCode),
+      (err) => err.code === 'LEAVE_COOLDOWN' || err.status === 429
+    );
+    await assert.rejects(
+      () => createClan('cd-member', { name: 'Blocked', tag: 'BLK' }),
+      (err) => err.code === 'LEAVE_COOLDOWN' || err.status === 429
+    );
+
+    // Clear cooldown → allow rejoin
+    await User.updateOne(
+      { telegramId: 'cd-member' },
+      { $set: { clanLeaveCooldownUntil: new Date(Date.now() - 1000) } }
+    );
+    const rejoined = await joinClanByCode('cd-member', a.clan.inviteCode);
+    assert.equal(rejoined.tag, 'CDA');
+  });
+});
+
+describe('roles, leadership transfer, permissions', () => {
+  it('transfers leadership on leader leave and disbands when last member leaves', async () => {
+    await createUser('lt-lead', { points: CLAN_CREATE_YP_COST });
+    await createUser('lt-off', { points: 0 });
+    await createUser('lt-mem', { points: 0 });
+    const created = await createClan('lt-lead', { name: 'Transfer', tag: 'XFR' });
+    await joinClanByCode('lt-off', created.clan.inviteCode);
+    await joinClanByCode('lt-mem', created.clan.inviteCode);
+    await promoteMember('lt-lead', 'lt-off');
+
+    const left = await leaveClan('lt-lead');
+    assert.equal(left.leadershipTransferred, true);
+
+    const newLeader = await ClanMember.findOne({
+      clanId: created.clan.id,
+      userId: 'lt-off',
+      status: 'ACTIVE'
+    });
+    assert.equal(newLeader.role, 'LEADER');
+
+    await leaveClan('lt-off');
+    const last = await leaveClan('lt-mem');
+    assert.equal(last.disbanded, true);
+    const clan = await Clan.findById(created.clan.id);
+    assert.equal(clan.status, 'DISBANDED');
+    assert.equal(clan.memberCount, 0);
+  });
+
+  it('denies kick/promote/demote without proper roles', async () => {
+    await createUser('perm-lead', { points: CLAN_CREATE_YP_COST });
+    await createUser('perm-off', { points: 0 });
+    await createUser('perm-mem', { points: 0 });
+    await createUser('perm-mem2', { points: 0 });
+    const created = await createClan('perm-lead', { name: 'Perms', tag: 'PRM' });
+    await joinClanByCode('perm-off', created.clan.inviteCode);
+    await joinClanByCode('perm-mem', created.clan.inviteCode);
+    await joinClanByCode('perm-mem2', created.clan.inviteCode);
+    await promoteMember('perm-lead', 'perm-off');
+
+    await assert.rejects(
+      () => promoteMember('perm-off', 'perm-mem'),
+      (err) => err.status === 403
+    );
+    await assert.rejects(
+      () => demoteMember('perm-mem', 'perm-off'),
+      (err) => err.status === 403
+    );
+    await assert.rejects(
+      () => kickMemberByUserId('perm-mem', 'perm-mem2'),
+      (err) => err.status === 403
+    );
+    await assert.rejects(
+      () => kickMemberByUserId('perm-off', 'perm-lead'),
+      (err) => err.status === 403
+    );
+
+    await kickMemberByUserId('perm-off', 'perm-mem2');
+    const kicked = await ClanMember.findOne({ userId: 'perm-mem2' });
+    assert.equal(kicked.status, 'KICKED');
+  });
+});
+
+describe('profanity + admin moderation', () => {
+  it('rejects profane name/tag and requires admin panel auth for rename/disband', async () => {
+    await createUser('prof-1', { points: CLAN_CREATE_YP_COST });
+    await assert.rejects(
+      () => createClan('prof-1', { name: 'Nice Clan', tag: 'FUCK' }),
+      (err) => err.code === 'PROFANITY' || err.status === 400
+    );
+    await assert.rejects(
+      () => createClan('prof-1', { name: 'Nice Clan', tag: 'FCK' }),
+      (err) => err.code === 'PROFANITY' || err.status === 400
+    );
+    await assert.rejects(
+      () => createClan('prof-1', { name: 'Fuckers United', tag: 'OKAY' }),
+      (err) => err.code === 'PROFANITY' || err.status === 400
+    );
+
+    const ok = await createClan('prof-1', { name: 'Clean Clan', tag: 'CLN' });
+
+    const unauth = await request(app)
+      .post(`/api/admin-panel/clans/${ok.clan.id}/rename`)
+      .set(auth('prof-1'))
+      .send({ name: 'Hacked' });
+    assert.equal(unauth.status, 403);
+
+    const panel = await AdminPanelUser.findOne({ username: PANEL_USER });
+    const renamed = await request(app)
+      .post(`/api/admin-panel/clans/${ok.clan.id}/rename`)
+      .set(panelAuth(panel._id))
+      .send({ name: 'Renamed Clan' });
+    assert.equal(renamed.status, 200);
+    assert.equal(renamed.body.data.name, 'Renamed Clan');
+
+    const disbanded = await request(app)
+      .post(`/api/admin-panel/clans/${ok.clan.id}/disband`)
+      .set(panelAuth(panel._id))
+      .send({ reason: 'test' });
+    assert.equal(disbanded.status, 200);
+    assert.equal(disbanded.body.data.status, 'DISBANDED');
+
+    const clan = await Clan.findById(ok.clan.id);
+    assert.ok(clan.auditLog.some((a) => a.action === 'RENAME'));
+    assert.ok(clan.auditLog.some((a) => a.action === 'DISBAND'));
+  });
+});
+
+describe('clan season score + leaderboard privacy', () => {
+  it('clan season score equals exact sum of members SeasonEntry.score', async () => {
+    await createUser('sc-1', { points: CLAN_CREATE_YP_COST });
+    await createUser('sc-2', { points: 0 });
+    await createUser('sc-3', { points: 0 });
+    const created = await createClan('sc-1', { name: 'Scorers', tag: 'SCR' });
+    await joinClanByCode('sc-2', created.clan.inviteCode);
+    await joinClanByCode('sc-3', created.clan.inviteCode);
+
+    const season = await ensureCurrentSeason();
+    const u1 = await User.findOne({ telegramId: 'sc-1' });
+    const u2 = await User.findOne({ telegramId: 'sc-2' });
+    const u3 = await User.findOne({ telegramId: 'sc-3' });
+    await ensureSeasonEntry(season, u1);
+    await ensureSeasonEntry(season, u2);
+    await ensureSeasonEntry(season, u3);
+
+    await awardPoints('sc-1', 100, 'CLICK', {
+      referenceId: 'sc-tap-1',
+      source: POINT_SOURCES.TAP
+    });
+    await awardPoints('sc-2', 250, 'CLICK', {
+      referenceId: 'sc-tap-2',
+      source: POINT_SOURCES.TAP
+    });
+    await awardPoints('sc-3', 40, 'QUEST_REWARD', {
+      referenceId: 'sc-q-3',
+      source: POINT_SOURCES.QUEST
+    });
+    // Non-league source must not affect season entry / clan season score
+    await awardPoints('sc-1', 999, 'REFERRAL', {
+      referenceId: 'sc-ref',
+      source: POINT_SOURCES.REFERRAL
+    });
+
+    const entries = await SeasonEntry.find({
+      seasonId: season._id,
+      userId: { $in: ['sc-1', 'sc-2', 'sc-3'] }
+    });
+    const expected = entries.reduce((s, e) => s + (e.score || 0), 0);
+    assert.equal(expected, 390);
+
+    const { seasonScore } = await computeClanSeasonScore(created.clan.id);
+    assert.equal(seasonScore, expected);
+
+    const board = await getClanLeaderboard({ limit: 10 });
+    assert.equal(board.entries[0].tag, 'SCR');
+    assert.equal(board.entries[0].seasonScore, 390);
+    assertNoRawTelegramIds(board, ['sc-1', 'sc-2', 'sc-3']);
+  });
+
+  it('GET /api/clans/leaderboard and clan detail never leak telegram ids', async () => {
+    await createUser('priv-1', { points: CLAN_CREATE_YP_COST, username: 'privateone' });
+    await createUser('priv-2', { points: 0, username: 'privatetwo' });
+    const created = await createClan('priv-1', { name: 'Private', tag: 'PRV' });
+    await joinClanByCode('priv-2', created.clan.inviteCode);
+
+    const board = await request(app)
+      .get('/api/clans/leaderboard')
+      .set(auth('priv-1'));
+    assert.equal(board.status, 200);
+    assertNoRawTelegramIds(board.body, ['priv-1', 'priv-2']);
+
+    const detail = await request(app)
+      .get(`/api/clans/${created.clan.id}`)
+      .set(auth('priv-1'));
+    assert.equal(detail.status, 200);
+    assertNoRawTelegramIds(detail.body, ['priv-1', 'priv-2']);
+    assert.ok(detail.body.data.members.every((m) => m.displayName && m.memberKey));
+  });
+});
+
+describe('weekly clan quests + league isolation', () => {
+  it('tracks server progress and grants idempotent CLAN_QUEST rewards without league inflation', async () => {
+    await createUser('q-lead', { points: CLAN_CREATE_YP_COST });
+    await createUser('q-mem', { points: 0 });
+    const created = await createClan('q-lead', { name: 'Questers', tag: 'QST' });
+    await joinClanByCode('q-mem', created.clan.inviteCode);
+
+    const season = await ensureCurrentSeason();
+    const qLeadUser = await User.findOne({ telegramId: 'q-lead' });
+    await ensureSeasonEntry(season, qLeadUser);
+    const beforeEntry = await SeasonEntry.findOne({
+      seasonId: season._id,
+      userId: 'q-lead'
+    });
+    const beforeScore = beforeEntry?.score || 0;
+
+    const tapsDef = CLAN_QUEST_DEFS.find((d) => d.questId === 'weekly-taps');
+    await recordClanActivity('q-lead', { taps: tapsDef.target });
+    await recordClanActivity('q-mem', { bossDamage: 100, questsCompleted: 2 });
+
+    const view = await getClanQuests(created.clan.id, 'q-lead');
+    const tapsQuest = view.quests.find((q) => q.questId === 'weekly-taps');
+    assert.equal(tapsQuest.complete, true);
+    assert.equal(tapsQuest.claimable, true);
+
+    const claim1 = await claimClanQuest('q-lead', created.clan.id, 'weekly-taps');
+    assert.equal(claim1.duplicate, false);
+    assert.equal(claim1.ypReward, tapsDef.ypReward);
+
+    const claim2 = await claimClanQuest('q-lead', created.clan.id, 'weekly-taps');
+    assert.equal(claim2.duplicate, true);
+
+    const txs = await PointTransaction.find({
+      userId: 'q-lead',
+      type: 'CLAN_QUEST_REWARD'
+    });
+    assert.equal(txs.length, 1);
+    const weekKey = currentWeekKey();
+    assert.equal(
+      txs[0].referenceId,
+      `clan-quest-${weekKey}-${created.clan.id}-weekly-taps-q-lead`
+    );
+
+    const afterEntry = await SeasonEntry.findOne({
+      seasonId: season._id,
+      userId: 'q-lead'
+    });
+    assert.equal(afterEntry.score, beforeScore);
+
+    // Explicit source tag check
+    assert.equal(POINT_SOURCES.CLAN_QUEST, 'CLAN_QUEST');
+  });
+});
+
+describe('invite → signup → clan join keeps referrals 1-level', () => {
+  it('does not add extra clan commission levels', async () => {
+    const referrer = await createUser('ref-root', {
+      points: CLAN_CREATE_YP_COST,
+      referralCode: 'ROOTCODE1'
+    });
+    const created = await createClan('ref-root', { name: 'Referral Clan', tag: 'REF' });
+
+    // Invitee signs up with referral code (1-level)
+    const invitee = await createUser('ref-invitee', {
+      points: 0,
+      referralCode: 'INVITEE01'
+    });
+    const applied = await applyReferralOnSignup(invitee, 'ROOTCODE1');
+    assert.equal(applied.applied, true);
+    await invitee.save();
+
+    // Invitee joins clan — must NOT create extra referral edges
+    await joinClanByCode('ref-invitee', created.clan.inviteCode);
+
+    // Third user referred by invitee (still only one level from invitee)
+    const third = await createUser('ref-third', { points: 0, referralCode: 'THIRD001' });
+    await applyReferralOnSignup(third, 'INVITEE01');
+    await third.save();
+
+    // Simulate first payment by invitee → only direct referrer (root) earns commission
+    process.env.PAYMENT_WEBHOOK_SECRET = 'phase3-pay-secret';
+    const payment = await recordPayment('ref-invitee', 'pay-clan-1', 10, 'TON');
+    assert.ok(payment);
+
+    const rewards = await ReferralReward.find({});
+    // At most one reward to the direct referrer; never to clan leadership as a second level
+    for (const r of rewards) {
+      assert.equal(String(r.referrerId || r.userId || ''), 'ref-root');
+    }
+
+    const root = await User.findOne({ telegramId: 'ref-root' });
+    assert.equal(root.referrals.some((r) => r.userId === 'ref-invitee'), true);
+    assert.equal(root.referrals.some((r) => r.userId === 'ref-third'), false);
+
+    // Clan join via HTTP
+    const me = await request(app).get('/api/clans/me').set(auth('ref-invitee'));
+    assert.equal(me.status, 200);
+    assert.equal(me.body.data.clan.tag, 'REF');
+    assertNoRawTelegramIds(me.body, ['ref-root', 'ref-invitee', 'ref-third']);
+  });
+});
+
+describe('HTTP surfaces', () => {
+  it('supports report stub and open application flow', async () => {
+    await createUser('http-lead', { points: CLAN_CREATE_YP_COST });
+    await createUser('http-app', { points: 0 });
+    const created = await createClan('http-lead', {
+      name: 'Open Clan',
+      tag: 'OPN',
+      joinMode: 'OPEN_APPLICATION'
+    });
+
+    const apply = await request(app)
+      .post(`/api/clans/${created.clan.id}/apply`)
+      .set(auth('http-app'))
+      .send({ message: 'Please let me in' });
+    assert.equal(apply.status, 201);
+
+    const apps = await request(app)
+      .get(`/api/clans/${created.clan.id}/applications`)
+      .set(auth('http-lead'));
+    assert.equal(apps.status, 200);
+    assert.equal(apps.body.data.length, 1);
+    assertNoRawTelegramIds(apps.body, ['http-app', 'http-lead']);
+
+    const review = await request(app)
+      .post(
+        `/api/clans/${created.clan.id}/applications/${apps.body.data[0].id}/review`
+      )
+      .set(auth('http-lead'))
+      .send({ decision: 'approve' });
+    assert.equal(review.status, 200);
+
+    const report = await request(app)
+      .post(`/api/clans/${created.clan.id}/report`)
+      .set(auth('http-app'))
+      .send({ reason: 'spam name' });
+    assert.equal(report.status, 201);
+    assert.equal(await ClanReport.countDocuments({}), 1);
+  });
+});
