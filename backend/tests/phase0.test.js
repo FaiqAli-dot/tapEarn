@@ -431,6 +431,329 @@ describe('Stars refunds clamp membership and void PENDING referral share', () =>
     assert.equal(new Date(buyer.tonSubscriptionExpiresAt).getTime(), end1.getTime());
   });
 
+  it('refunding the first stacked charge drops expiry by one month (not max remaining end)', async () => {
+    // Jan 1 + Jan 2 stacked → Mar 2. Refund Charge 1 on Jan 2 → Jan 31.
+    const jan1 = new Date('2026-01-01T12:00:00.000Z');
+    const jan2 = new Date('2026-01-02T12:00:00.000Z');
+    const jan31 = new Date(jan1.getTime() + 30 * 24 * 3600 * 1000);
+    const mar2 = new Date(jan31.getTime() + 30 * 24 * 3600 * 1000);
+    const refundNow = jan2;
+
+    await createUser('stack-first', {
+      tonSubscriptionActive: true,
+      tonSubscriptionExpiresAt: mar2
+    });
+
+    const pay1 = await Payment.create({
+      userId: 'stack-first',
+      externalPaymentId: 'stars-stack-first-1',
+      paymentKind: 'STARS_SUBSCRIPTION',
+      status: 'CONFIRMED',
+      amount: 100,
+      currency: 'XTR',
+      starsAmount: 100,
+      telegramPaymentChargeId: 'charge-stack-first-1',
+      confirmedAt: jan1,
+      entitlementStartsAt: jan1,
+      entitlementEndsAt: jan31,
+      subscriptionStartsAt: jan1,
+      subscriptionExpiresAt: jan31,
+      refundStatus: 'REQUESTED',
+      refundRequestedAt: refundNow
+    });
+
+    await Payment.create({
+      userId: 'stack-first',
+      externalPaymentId: 'stars-stack-first-2',
+      paymentKind: 'STARS_SUBSCRIPTION',
+      status: 'CONFIRMED',
+      amount: 100,
+      currency: 'XTR',
+      starsAmount: 100,
+      telegramPaymentChargeId: 'charge-stack-first-2',
+      confirmedAt: jan2,
+      entitlementStartsAt: jan31,
+      entitlementEndsAt: mar2,
+      subscriptionStartsAt: jan31,
+      subscriptionExpiresAt: mar2
+    });
+
+    await approveAndExecuteStarsRefund(pay1._id, 'ops-admin', {
+      now: refundNow,
+      refundStarPaymentFn: async () => ({ ok: true })
+    });
+
+    const buyer = await User.findOne({ telegramId: 'stack-first' });
+    assert.equal(buyer.tonSubscriptionActive, true);
+    assert.equal(new Date(buyer.tonSubscriptionExpiresAt).getTime(), jan31.getTime());
+    assert.notEqual(new Date(buyer.tonSubscriptionExpiresAt).getTime(), mar2.getTime());
+  });
+
+  it('refunding first stacked charge after its duration elapsed floors expiry at now', async () => {
+    const jan1 = new Date('2026-01-01T12:00:00.000Z');
+    const jan2 = new Date('2026-01-02T12:00:00.000Z');
+    const jan31 = new Date(jan1.getTime() + 30 * 24 * 3600 * 1000);
+    const mar2 = new Date(jan31.getTime() + 30 * 24 * 3600 * 1000);
+    const feb5 = new Date('2026-02-05T12:00:00.000Z');
+
+    await createUser('stack-late', {
+      tonSubscriptionActive: true,
+      tonSubscriptionExpiresAt: mar2
+    });
+
+    const pay1 = await Payment.create({
+      userId: 'stack-late',
+      externalPaymentId: 'stars-stack-late-1',
+      paymentKind: 'STARS_SUBSCRIPTION',
+      status: 'CONFIRMED',
+      amount: 100,
+      currency: 'XTR',
+      starsAmount: 100,
+      telegramPaymentChargeId: 'charge-stack-late-1',
+      confirmedAt: jan1,
+      entitlementStartsAt: jan1,
+      entitlementEndsAt: jan31,
+      refundStatus: 'REQUESTED',
+      refundRequestedAt: feb5
+    });
+
+    await Payment.create({
+      userId: 'stack-late',
+      externalPaymentId: 'stars-stack-late-2',
+      paymentKind: 'STARS_SUBSCRIPTION',
+      status: 'CONFIRMED',
+      amount: 100,
+      currency: 'XTR',
+      starsAmount: 100,
+      telegramPaymentChargeId: 'charge-stack-late-2',
+      confirmedAt: jan2,
+      entitlementStartsAt: jan31,
+      entitlementEndsAt: mar2
+    });
+
+    await approveAndExecuteStarsRefund(pay1._id, 'ops', {
+      now: feb5,
+      refundStarPaymentFn: async () => ({ ok: true })
+    });
+
+    const buyer = await User.findOne({ telegramId: 'stack-late' });
+    assert.equal(buyer.tonSubscriptionActive, false);
+    assert.equal(new Date(buyer.tonSubscriptionExpiresAt).getTime(), feb5.getTime());
+  });
+
+  it('old expired subscription window does not inflate current stacked clamp', async () => {
+    const oldStart = new Date('2025-06-01T12:00:00.000Z');
+    const oldEnd = new Date(oldStart.getTime() + 30 * 24 * 3600 * 1000);
+    const jan1 = new Date('2026-01-01T12:00:00.000Z');
+    const jan2 = new Date('2026-01-02T12:00:00.000Z');
+    const jan31 = new Date(jan1.getTime() + 30 * 24 * 3600 * 1000);
+    const mar2 = new Date(jan31.getTime() + 30 * 24 * 3600 * 1000);
+
+    await createUser('stack-gap', {
+      tonSubscriptionActive: true,
+      tonSubscriptionExpiresAt: mar2
+    });
+
+    await Payment.create({
+      userId: 'stack-gap',
+      externalPaymentId: 'stars-old-gap',
+      paymentKind: 'STARS_SUBSCRIPTION',
+      status: 'CONFIRMED',
+      amount: 100,
+      currency: 'XTR',
+      starsAmount: 100,
+      telegramPaymentChargeId: 'charge-old-gap',
+      confirmedAt: oldStart,
+      entitlementStartsAt: oldStart,
+      entitlementEndsAt: oldEnd
+    });
+
+    const pay1 = await Payment.create({
+      userId: 'stack-gap',
+      externalPaymentId: 'stars-gap-1',
+      paymentKind: 'STARS_SUBSCRIPTION',
+      status: 'CONFIRMED',
+      amount: 100,
+      currency: 'XTR',
+      starsAmount: 100,
+      telegramPaymentChargeId: 'charge-gap-1',
+      confirmedAt: jan1,
+      entitlementStartsAt: jan1,
+      entitlementEndsAt: jan31,
+      refundStatus: 'REQUESTED',
+      refundRequestedAt: jan2
+    });
+
+    await Payment.create({
+      userId: 'stack-gap',
+      externalPaymentId: 'stars-gap-2',
+      paymentKind: 'STARS_SUBSCRIPTION',
+      status: 'CONFIRMED',
+      amount: 100,
+      currency: 'XTR',
+      starsAmount: 100,
+      telegramPaymentChargeId: 'charge-gap-2',
+      confirmedAt: jan2,
+      entitlementStartsAt: jan31,
+      entitlementEndsAt: mar2
+    });
+
+    await approveAndExecuteStarsRefund(pay1._id, 'ops', {
+      now: jan2,
+      refundStarPaymentFn: async () => ({ ok: true })
+    });
+
+    const buyer = await User.findOne({ telegramId: 'stack-gap' });
+    assert.equal(buyer.tonSubscriptionActive, true);
+    assert.equal(new Date(buyer.tonSubscriptionExpiresAt).getTime(), jan31.getTime());
+  });
+
+  it('legacy stacked charges without entitlement fields use plan duration from confirmedAt', async () => {
+    const jan1 = new Date('2026-01-01T12:00:00.000Z');
+    const jan2 = new Date('2026-01-02T12:00:00.000Z');
+    const jan31 = new Date(jan1.getTime() + 30 * 24 * 3600 * 1000);
+    // Misleading cumulative end that must NOT be used as surviving duration.
+    const fakeCumulative = new Date('2026-03-02T12:00:00.000Z');
+
+    await createUser('stack-legacy', {
+      tonSubscriptionActive: true,
+      tonSubscriptionExpiresAt: fakeCumulative
+    });
+
+    const pay1 = await Payment.create({
+      userId: 'stack-legacy',
+      externalPaymentId: 'stars-legacy-1',
+      paymentKind: 'STARS_SUBSCRIPTION',
+      status: 'CONFIRMED',
+      amount: 100,
+      currency: 'XTR',
+      starsAmount: 100,
+      telegramPaymentChargeId: 'charge-legacy-1',
+      confirmedAt: jan1,
+      // No entitlementStartsAt / entitlementEndsAt
+      subscriptionExpiresAt: fakeCumulative,
+      refundStatus: 'REQUESTED',
+      refundRequestedAt: jan2
+    });
+
+    await Payment.create({
+      userId: 'stack-legacy',
+      externalPaymentId: 'stars-legacy-2',
+      paymentKind: 'STARS_SUBSCRIPTION',
+      status: 'CONFIRMED',
+      amount: 100,
+      currency: 'XTR',
+      starsAmount: 100,
+      telegramPaymentChargeId: 'charge-legacy-2',
+      confirmedAt: jan2,
+      subscriptionExpiresAt: fakeCumulative
+    });
+
+    await approveAndExecuteStarsRefund(pay1._id, 'ops', {
+      now: jan2,
+      refundStarPaymentFn: async () => ({ ok: true })
+    });
+
+    const buyer = await User.findOne({ telegramId: 'stack-legacy' });
+    assert.equal(buyer.tonSubscriptionActive, true);
+    assert.equal(new Date(buyer.tonSubscriptionExpiresAt).getTime(), jan31.getTime());
+    assert.notEqual(
+      new Date(buyer.tonSubscriptionExpiresAt).getTime(),
+      fakeCumulative.getTime()
+    );
+  });
+
+  it('fresh PROCESSING approve is rejected with 409', async () => {
+    const now = new Date();
+    await createUser('proc-fresh', {
+      tonSubscriptionActive: true,
+      tonSubscriptionExpiresAt: new Date(now.getTime() + 20 * 86400000)
+    });
+    const payment = await Payment.create({
+      userId: 'proc-fresh',
+      externalPaymentId: 'stars-proc-fresh',
+      paymentKind: 'STARS_SUBSCRIPTION',
+      status: 'CONFIRMED',
+      amount: 100,
+      currency: 'XTR',
+      starsAmount: 100,
+      telegramPaymentChargeId: 'charge-proc-fresh',
+      confirmedAt: now,
+      entitlementStartsAt: now,
+      entitlementEndsAt: new Date(now.getTime() + 20 * 86400000),
+      refundStatus: 'PROCESSING',
+      refundProcessingStartedAt: new Date(now.getTime() - 2 * 60 * 1000),
+      updatedAt: new Date(now.getTime() - 2 * 60 * 1000)
+    });
+
+    await assert.rejects(
+      () =>
+        approveAndExecuteStarsRefund(payment._id, 'ops', {
+          now,
+          staleMs: 10 * 60 * 1000,
+          refundStarPaymentFn: async () => ({ ok: true })
+        }),
+      (err) => err.status === 409 && /in progress/i.test(err.message)
+    );
+  });
+
+  it('stale PROCESSING can be re-approved including CHARGE_ALREADY_REFUNDED', async () => {
+    const now = new Date();
+    const starts = new Date(now.getTime() - 5 * 86400000);
+    const ends = new Date(now.getTime() + 25 * 86400000);
+    const staleStarted = new Date(now.getTime() - 15 * 60 * 1000);
+
+    await createUser('proc-stale', {
+      tonSubscriptionActive: true,
+      tonSubscriptionExpiresAt: ends
+    });
+    const payment = await Payment.create({
+      userId: 'proc-stale',
+      externalPaymentId: 'stars-proc-stale',
+      paymentKind: 'STARS_SUBSCRIPTION',
+      status: 'CONFIRMED',
+      amount: 100,
+      currency: 'XTR',
+      starsAmount: 100,
+      telegramPaymentChargeId: 'charge-proc-stale',
+      confirmedAt: starts,
+      entitlementStartsAt: starts,
+      entitlementEndsAt: ends,
+      referrerShareStars: 40,
+      referrerShareStatus: 'PENDING',
+      refundStatus: 'PROCESSING',
+      refundProcessingStartedAt: staleStarted,
+      updatedAt: staleStarted,
+      refundLog: [
+        {
+          action: 'approve_claim',
+          actor: 'ops-old',
+          detail: 'Atomic claim PROCESSING; calling Telegram',
+          at: staleStarted
+        }
+      ]
+    });
+
+    const result = await approveAndExecuteStarsRefund(payment._id, 'ops-retry', {
+      now,
+      staleMs: 10 * 60 * 1000,
+      refundStarPaymentFn: async () => {
+        throw new Error('CHARGE_ALREADY_REFUNDED: Payment already refunded');
+      }
+    });
+
+    assert.equal(result.status, 'REFUNDED');
+    assert.equal(result.refundStatus, 'EXECUTED');
+    assert.equal(result.referrerShareStatus, 'VOIDED');
+    assert.ok(result.refundLog.some((e) => e.action === 'stale_processing_recovery'));
+    assert.ok(result.refundLog.some((e) => e.action === 'telegram_already_refunded'));
+    assert.ok(result.refundLog.some((e) => e.action === 'clamp_subscription'));
+    assert.equal(result.refundProcessingStartedAt, null);
+
+    const buyer = await User.findOne({ telegramId: 'proc-stale' });
+    assert.equal(buyer.tonSubscriptionActive, false);
+  });
+
   it('rejects approve when refundStatus is not REQUESTED', async () => {
     await createUser('req-buyer', {
       tonSubscriptionActive: true,
@@ -580,9 +903,11 @@ describe('Stars refunds clamp membership and void PENDING referral share', () =>
 
   it('clampSubscriptionAfterRefund with no remaining charges deactivates', async () => {
     const now = new Date();
+    const starts = new Date(now.getTime() - 5 * 86400000);
+    const ends = new Date(now.getTime() + 10 * 86400000);
     const user = await createUser('clamp-solo', {
       tonSubscriptionActive: true,
-      tonSubscriptionExpiresAt: new Date(now.getTime() + 10 * 86400000),
+      tonSubscriptionExpiresAt: ends,
       starsAutoRenewActive: true
     });
     const payment = await Payment.create({
@@ -594,7 +919,9 @@ describe('Stars refunds clamp membership and void PENDING referral share', () =>
       currency: 'XTR',
       starsAmount: 100,
       telegramPaymentChargeId: 'charge-clamp-solo',
-      entitlementEndsAt: new Date(now.getTime() + 10 * 86400000)
+      confirmedAt: starts,
+      entitlementStartsAt: starts,
+      entitlementEndsAt: ends
     });
 
     const { clampedMs } = await clampSubscriptionAfterRefund(user, payment, now);

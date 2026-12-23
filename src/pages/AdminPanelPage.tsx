@@ -917,6 +917,13 @@ const AdminPanelPage: React.FC = () => {
                         Share: {r.referrerShareStars} ({r.referrerShareStatus}) · charge{' '}
                         <span className="font-mono">{r.telegramPaymentChargeId || '—'}</span>
                       </p>
+                      {r.refundStatus === 'PROCESSING' && (
+                        <p className="text-xs text-sky-300 border border-sky-400/40 bg-sky-400/10 px-2 py-1 mt-1">
+                          {r.refundProcessingStale
+                            ? 'Stale PROCESSING claim — safe to retry Approve.'
+                            : 'Refund in progress. Wait a few minutes before retrying.'}
+                        </p>
+                      )}
                       {(r.settledReferralWarning ||
                         r.refundLog?.some((e) => e.action === 'settled_referral_share_warning')) && (
                         <p className="text-xs text-amber-300 border border-amber-400/40 bg-amber-400/10 px-2 py-1 mt-1">
@@ -937,7 +944,8 @@ const AdminPanelPage: React.FC = () => {
                             Request
                           </button>
                         )}
-                      {r.refundStatus === 'REQUESTED' && (
+                      {(r.refundStatus === 'REQUESTED' ||
+                        (r.refundStatus === 'PROCESSING' && r.refundProcessingStale)) && (
                         <>
                           <button
                             type="button"
@@ -945,16 +953,18 @@ const AdminPanelPage: React.FC = () => {
                             onClick={() => runRefundAction(r.paymentId, 'approve')}
                             className="yorza-cta px-3 py-1.5 text-xs font-semibold text-black"
                           >
-                            Approve
+                            {r.refundStatus === 'PROCESSING' ? 'Retry Approve' : 'Approve'}
                           </button>
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => runRefundAction(r.paymentId, 'reject')}
-                            className="px-3 py-1.5 text-xs border border-white/20"
-                          >
-                            Reject
-                          </button>
+                          {r.refundStatus === 'REQUESTED' && (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => runRefundAction(r.paymentId, 'reject')}
+                              className="px-3 py-1.5 text-xs border border-white/20"
+                            >
+                              Reject
+                            </button>
+                          )}
                         </>
                       )}
                     </div>

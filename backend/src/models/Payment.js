@@ -115,6 +115,8 @@ const paymentSchema = new mongoose.Schema({
   refundRequestedBy: { type: String, default: null },
   refundApprovedBy: { type: String, default: null },
   refundExecutedAt: { type: Date, default: null },
+  /** Set when claim enters PROCESSING; used for stale crash recovery. */
+  refundProcessingStartedAt: { type: Date, default: null },
   refundLog: { type: [refundLogEntrySchema], default: [] },
 
   createdAt: { type: Date, default: Date.now },

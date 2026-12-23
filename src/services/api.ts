@@ -147,6 +147,8 @@ export interface AdminStarsRefund {
   refundRequestedBy: string | null;
   refundApprovedBy: string | null;
   refundExecutedAt: string | null;
+  refundProcessingStartedAt?: string | null;
+  refundProcessingStale?: boolean;
   refundLog: Array<{ action: string; actor: string | null; detail?: string; at: string }>;
   settledReferralWarning?: boolean;
   isAutoRenewInvoice: boolean;
