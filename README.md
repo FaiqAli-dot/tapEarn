@@ -112,6 +112,16 @@ See [`contracts/README.md`](contracts/README.md). Active testnet reference is **
 - **Pages deploy** — `.github/workflows/deploy-github-pages.yml` (push to `main`)
 - **Backend tests** — `.github/workflows/backend-tests.yml` (push / PR to `main`)
 
+## Production runbook & soft-launch
+
+Ops docs and preflight helpers (no app-code changes required to follow them):
+
+- **[`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md)** — VPS or paid Render, MongoDB backup/restore, env + `FEATURE_*` defaults, BotFather URL/commands, secret rotation, rollback
+- **[`docs/SOFT_LAUNCH_CHECKLIST.md`](docs/SOFT_LAUNCH_CHECKLIST.md)** — on-device QA script for a 5–10 friend soft-launch (Stars refund, leagues, boss, Go/No-Go for auto-renew)
+- **[`scripts/deploy/`](scripts/deploy/)** — `preflight.sh` / `healthcheck.sh` (read-only; never commit real secrets)
+
+Owner-only before public launch: rotate BotFather/JWT/Mongo secrets, legal operator & jurisdiction in terms, paid always-on hosting, and keep `FEATURE_STARS_AUTO_RENEW=false` until on-device renewal QA passes.
+
 ## License
 
 MIT
