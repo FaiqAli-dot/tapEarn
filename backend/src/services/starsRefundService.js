@@ -124,9 +124,11 @@ export function buildContiguousWindows(charges) {
 }
 
 /**
- * Recompute user membership from remaining paid duration in the contiguous
- * entitlement window that contains the refunded charge.
- * newExpiry = windowStart + sum(remaining durations in that window).
+ * Recompute user membership from remaining paid duration across ALL contiguous
+ * entitlement windows. Per window: windowStart + sum(non-refunded durations).
+ * Overall expiry = max of those window expiries (floored at now when none remain
+ * in the future). Zero/negative-duration refunded charges fall out of every
+ * window and must not wipe unrelated active windows.
  */
 export async function clampSubscriptionAfterRefund(user, payment, now = new Date()) {
   const previousExpiry = user?.tonSubscriptionExpiresAt
@@ -149,14 +151,17 @@ export async function clampSubscriptionAfterRefund(user, payment, now = new Date
 
   const windows = buildContiguousWindows(list);
   const refundedId = String(payment._id);
-  const targetWindow = windows.find((w) => w.charges.some((c) => c.id === refundedId));
 
   let newExpiry = null;
-  if (targetWindow) {
-    const remainingDurationMs = targetWindow.charges
+  for (const window of windows) {
+    const remainingDurationMs = window.charges
       .filter((c) => c.id !== refundedId)
       .reduce((sum, c) => sum + c.durationMs, 0);
-    newExpiry = new Date(targetWindow.windowStart.getTime() + remainingDurationMs);
+    if (remainingDurationMs <= 0) continue;
+    const windowExpiry = new Date(window.windowStart.getTime() + remainingDurationMs);
+    if (!newExpiry || windowExpiry.getTime() > newExpiry.getTime()) {
+      newExpiry = windowExpiry;
+    }
   }
 
   if (!newExpiry || newExpiry.getTime() <= now.getTime()) {

@@ -608,6 +608,112 @@ describe('Stars refunds clamp membership and void PENDING referral share', () =>
     assert.equal(new Date(buyer.tonSubscriptionExpiresAt).getTime(), jan31.getTime());
   });
 
+  it('refunding an old gapped charge preserves a later separate active window', async () => {
+    const now = new Date();
+    const oldStart = new Date(now.getTime() - 200 * 24 * 3600 * 1000);
+    const oldEnd = new Date(oldStart.getTime() + 30 * 24 * 3600 * 1000);
+    const currentStart = new Date(now.getTime() - 5 * 24 * 3600 * 1000);
+    const currentEnd = new Date(currentStart.getTime() + 30 * 24 * 3600 * 1000);
+
+    await createUser('gap-refund-old', {
+      tonSubscriptionActive: true,
+      tonSubscriptionExpiresAt: currentEnd
+    });
+
+    const oldPay = await Payment.create({
+      userId: 'gap-refund-old',
+      externalPaymentId: 'stars-gap-refund-old',
+      paymentKind: 'STARS_SUBSCRIPTION',
+      status: 'CONFIRMED',
+      amount: 100,
+      currency: 'XTR',
+      starsAmount: 100,
+      telegramPaymentChargeId: 'charge-gap-refund-old',
+      confirmedAt: oldStart,
+      entitlementStartsAt: oldStart,
+      entitlementEndsAt: oldEnd,
+      refundStatus: 'REQUESTED',
+      refundRequestedAt: now
+    });
+
+    await Payment.create({
+      userId: 'gap-refund-old',
+      externalPaymentId: 'stars-gap-refund-current',
+      paymentKind: 'STARS_SUBSCRIPTION',
+      status: 'CONFIRMED',
+      amount: 100,
+      currency: 'XTR',
+      starsAmount: 100,
+      telegramPaymentChargeId: 'charge-gap-refund-current',
+      confirmedAt: currentStart,
+      entitlementStartsAt: currentStart,
+      entitlementEndsAt: currentEnd
+    });
+
+    await approveAndExecuteStarsRefund(oldPay._id, 'ops', {
+      now,
+      refundStarPaymentFn: async () => ({ ok: true })
+    });
+
+    const buyer = await User.findOne({ telegramId: 'gap-refund-old' });
+    assert.equal(buyer.tonSubscriptionActive, true);
+    assert.equal(new Date(buyer.tonSubscriptionExpiresAt).getTime(), currentEnd.getTime());
+  });
+
+  it('refunding a zero-duration charge preserves another active charge expiry', async () => {
+    const now = new Date();
+    const manualStart = new Date(now.getTime() - 2 * 24 * 3600 * 1000);
+    const manualEnd = new Date(now.getTime() + 40 * 24 * 3600 * 1000);
+    // Auto-renew charge whose telegram period ended before the existing manual expiry
+    // → recorded entitlementEndsAt <= entitlementStartsAt (zero/negative duration).
+    const autoStart = new Date(now.getTime() - 1 * 24 * 3600 * 1000);
+    const autoEnd = new Date(autoStart.getTime() - 1000);
+
+    await createUser('zero-dur', {
+      tonSubscriptionActive: true,
+      tonSubscriptionExpiresAt: manualEnd
+    });
+
+    await Payment.create({
+      userId: 'zero-dur',
+      externalPaymentId: 'stars-zero-manual',
+      paymentKind: 'STARS_SUBSCRIPTION',
+      status: 'CONFIRMED',
+      amount: 100,
+      currency: 'XTR',
+      starsAmount: 100,
+      telegramPaymentChargeId: 'charge-zero-manual',
+      confirmedAt: manualStart,
+      entitlementStartsAt: manualStart,
+      entitlementEndsAt: manualEnd
+    });
+
+    const zeroPay = await Payment.create({
+      userId: 'zero-dur',
+      externalPaymentId: 'stars-zero-auto',
+      paymentKind: 'STARS_SUBSCRIPTION',
+      status: 'CONFIRMED',
+      amount: 100,
+      currency: 'XTR',
+      starsAmount: 100,
+      telegramPaymentChargeId: 'charge-zero-auto',
+      confirmedAt: autoStart,
+      entitlementStartsAt: autoStart,
+      entitlementEndsAt: autoEnd,
+      refundStatus: 'REQUESTED',
+      refundRequestedAt: now
+    });
+
+    await approveAndExecuteStarsRefund(zeroPay._id, 'ops', {
+      now,
+      refundStarPaymentFn: async () => ({ ok: true })
+    });
+
+    const buyer = await User.findOne({ telegramId: 'zero-dur' });
+    assert.equal(buyer.tonSubscriptionActive, true);
+    assert.equal(new Date(buyer.tonSubscriptionExpiresAt).getTime(), manualEnd.getTime());
+  });
+
   it('legacy stacked charges without entitlement fields use plan duration from confirmedAt', async () => {
     const jan1 = new Date('2026-01-01T12:00:00.000Z');
     const jan2 = new Date('2026-01-02T12:00:00.000Z');
