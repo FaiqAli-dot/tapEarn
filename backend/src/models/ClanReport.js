@@ -25,6 +25,16 @@ clanReportSchema.pre('save', function markUpdated(next) {
   next();
 });
 
+/** One open report per reporter per clan (spam / dedupe). */
+clanReportSchema.index(
+  { clanId: 1, reporterUserId: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { status: 'OPEN' },
+    name: 'clan_report_open_unique'
+  }
+);
+
 const ClanReport = mongoose.model('ClanReport', clanReportSchema);
 
 export default ClanReport;

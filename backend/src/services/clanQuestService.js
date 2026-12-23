@@ -2,10 +2,14 @@ import Clan from '../models/Clan.js';
 import ClanMember from '../models/ClanMember.js';
 import ClanQuest from '../models/ClanQuest.js';
 import User from '../models/User.js';
+import PointTransaction from '../models/PointTransaction.js';
 import { POINT_SOURCES } from '../constants/leagues.js';
 import { getSeasonBounds } from '../utils/seasonTime.js';
 import { awardPoints } from './pointsService.js';
-import { CLAN_QUEST_DEFS } from './clanConstants.js';
+import {
+  CLAN_QUEST_DEFS,
+  CLAN_QUEST_MIN_PERSONAL
+} from './clanConstants.js';
 import { getActiveMembership } from './clanService.js';
 
 function httpError(message, status = 400, code = null) {
@@ -26,24 +30,50 @@ function metricField(metric) {
   return null;
 }
 
-/**
- * Ensure ClanMember weekly counters are on the current weekKey (reset if rolled).
- */
-export async function ensureMemberWeek(membership, weekKey = currentWeekKey()) {
-  if (!membership) return null;
-  if (membership.weekKey === weekKey) return membership;
-
-  membership.weekKey = weekKey;
-  membership.weekTaps = 0;
-  membership.weekBossDamage = 0;
-  membership.weekQuestsCompleted = 0;
-  await membership.save();
-  return membership;
+export function clanQuestRewardReferenceId(weekKey, questId, userId) {
+  // Once per user / quest / week — clanId intentionally omitted so clan-hopping
+  // cannot re-claim the same weekly quest reward.
+  return `clan-quest-${weekKey}-${questId}-${userId}`;
 }
 
 /**
- * Minimal additive observer — called from tap / boss / quest paths.
- * No-ops when the user is not in an active clan.
+ * Atomically align ClanMember weekly counters to weekKey (safe under rollover races).
+ */
+export async function ensureMemberWeek(membership, weekKey = currentWeekKey()) {
+  if (!membership?._id) return null;
+  if (membership.weekKey === weekKey) return membership;
+
+  const reset = await ClanMember.findOneAndUpdate(
+    {
+      _id: membership._id,
+      status: 'ACTIVE',
+      $or: [
+        { weekKey: { $ne: weekKey } },
+        { weekKey: null },
+        { weekKey: { $exists: false } }
+      ]
+    },
+    {
+      $set: {
+        weekKey,
+        weekTaps: 0,
+        weekBossDamage: 0,
+        weekQuestsCompleted: 0,
+        updatedAt: new Date()
+      }
+    },
+    { new: true }
+  );
+
+  if (reset) return reset;
+
+  // Another concurrent writer already moved this membership onto weekKey.
+  return ClanMember.findById(membership._id);
+}
+
+/**
+ * Minimal additive observer — increments member week counters.
+ * Does NOT refresh ClanQuest docs (lazy refresh on get/claim) to keep tap path light.
  */
 export async function recordClanActivity(userId, deltas = {}) {
   if (!userId) return { recorded: false, reason: 'no_user' };
@@ -55,8 +85,6 @@ export async function recordClanActivity(userId, deltas = {}) {
   if (!membership) return { recorded: false, reason: 'not_in_clan' };
 
   const weekKey = currentWeekKey();
-  await ensureMemberWeek(membership, weekKey);
-
   const taps = Math.max(0, Number(deltas.taps) || 0);
   const bossDamage = Math.max(0, Number(deltas.bossDamage) || 0);
   const quests = Math.max(0, Number(deltas.questsCompleted) || 0);
@@ -65,24 +93,62 @@ export async function recordClanActivity(userId, deltas = {}) {
     return { recorded: false, reason: 'empty' };
   }
 
-  const updated = await ClanMember.findOneAndUpdate(
-    { _id: membership._id, status: 'ACTIVE' },
+  // Fast path: already on current week
+  let updated = await ClanMember.findOneAndUpdate(
+    { _id: membership._id, status: 'ACTIVE', weekKey },
     {
       $inc: {
         weekTaps: taps,
         weekBossDamage: bossDamage,
         weekQuestsCompleted: quests
       },
-      $set: { weekKey, updatedAt: new Date() }
+      $set: { updatedAt: new Date() }
     },
     { new: true }
   );
 
-  if (updated) {
-    await refreshClanQuestProgress(updated.clanId, weekKey).catch(() => {});
+  if (!updated) {
+    // Week rollover race: reset then set first contribution for the new week
+    updated = await ClanMember.findOneAndUpdate(
+      {
+        _id: membership._id,
+        status: 'ACTIVE',
+        $or: [
+          { weekKey: { $ne: weekKey } },
+          { weekKey: null },
+          { weekKey: { $exists: false } }
+        ]
+      },
+      {
+        $set: {
+          weekKey,
+          weekTaps: taps,
+          weekBossDamage: bossDamage,
+          weekQuestsCompleted: quests,
+          updatedAt: new Date()
+        }
+      },
+      { new: true }
+    );
   }
 
-  return { recorded: true, membership: updated };
+  if (!updated) {
+    // Lost race to another writer who set weekKey — retry increment
+    updated = await ClanMember.findOneAndUpdate(
+      { _id: membership._id, status: 'ACTIVE', weekKey },
+      {
+        $inc: {
+          weekTaps: taps,
+          weekBossDamage: bossDamage,
+          weekQuestsCompleted: quests
+        },
+        $set: { updatedAt: new Date() }
+      },
+      { new: true }
+    );
+  }
+
+  return { recorded: Boolean(updated), membership: updated };
 }
 
 async function aggregateClanProgress(clanId, weekKey) {
@@ -141,25 +207,73 @@ export async function refreshClanQuestProgress(clanId, weekKey = currentWeekKey(
 
   for (const def of CLAN_QUEST_DEFS) {
     const progress = totals[def.metric] || 0;
-    const update = {
-      $set: {
-        progress,
-        updatedAt: new Date(),
-        completedAt: progress >= def.target ? new Date() : null
+    const existing = await ClanQuest.findOne({ clanId, weekKey, questId: def.questId })
+      .select('completedAt progress')
+      .lean();
+    const alreadyComplete = existing?.completedAt != null;
+    const nowComplete = progress >= def.target;
+
+    await ClanQuest.updateOne(
+      { clanId, weekKey, questId: def.questId },
+      {
+        $set: {
+          progress,
+          updatedAt: new Date(),
+          // Preserve first completion timestamp (needed for late-joiner checks).
+          completedAt:
+            nowComplete && alreadyComplete
+              ? existing.completedAt
+              : nowComplete
+                ? new Date()
+                : null
+        }
       }
-    };
-    await ClanQuest.updateOne({ clanId, weekKey, questId: def.questId }, update);
+    );
   }
 
   return ClanQuest.find({ clanId, weekKey }).lean();
 }
 
-function questPublicView(doc, def, userId) {
+function personalContribution(membership, metric) {
+  const field = metricField(metric);
+  if (!field || !membership) return 0;
+  return Math.max(0, Number(membership[field]) || 0);
+}
+
+function canClaimWithContribution(membership, def, quest) {
+  if (!membership) return { ok: false, reason: 'NOT_IN_CLAN' };
+  const contrib = personalContribution(membership, def.metric);
+  if (contrib < CLAN_QUEST_MIN_PERSONAL) {
+    return { ok: false, reason: 'NO_CONTRIBUTION' };
+  }
+
+  // Late joiners who only showed up after the clan already completed the quest
+  // still need personal contribution (checked above). Extra guard: if they joined
+  // after completion with no contribution they are already denied; with contribution
+  // they may claim (they helped after joining).
+  if (quest?.completedAt && membership.joinedAt) {
+    const joinedAt = new Date(membership.joinedAt).getTime();
+    const completedAt = new Date(quest.completedAt).getTime();
+    if (joinedAt > completedAt && contrib < CLAN_QUEST_MIN_PERSONAL) {
+      return { ok: false, reason: 'LATE_JOINER' };
+    }
+  }
+
+  return { ok: true, contrib };
+}
+
+function questPublicView(doc, def, userId, membership = null) {
   const progress = Number(doc.progress) || 0;
   const target = def?.target || doc.target;
   const claimedBy = doc.claimedBy || [];
   const complete = progress >= target;
   const claimed = userId ? claimedBy.includes(String(userId)) : false;
+  const eligibility = membership
+    ? canClaimWithContribution(membership, def || doc, doc)
+    : { ok: false };
+  const claimable = Boolean(
+    complete && userId && !claimed && eligibility.ok
+  );
 
   return {
     questId: doc.questId,
@@ -171,34 +285,53 @@ function questPublicView(doc, def, userId) {
     rawProgress: progress,
     complete,
     claimed,
-    claimable: complete && userId && !claimed,
+    claimable,
     ypReward: def?.ypReward || 0,
     cosmeticId: def?.cosmeticId || null,
     weekKey: doc.weekKey
   };
 }
 
+/**
+ * Members only — non-members cannot read another clan's quest progress.
+ */
 export async function getClanQuests(clanId, userId = null) {
   const clan = await Clan.findById(clanId);
   if (!clan || clan.status !== 'ACTIVE') {
     throw httpError('Clan not found', 404);
   }
 
+  if (!userId) {
+    throw httpError('Authentication required', 401);
+  }
+
+  const membership = await getActiveMembership(userId);
+  if (!membership || String(membership.clanId) !== String(clanId)) {
+    throw httpError('You are not in this clan', 403, 'NOT_IN_CLAN');
+  }
+
   const weekKey = currentWeekKey();
+  await ensureMemberWeek(membership, weekKey);
+  const refreshedMembership = await ClanMember.findById(membership._id);
   const docs = await refreshClanQuestProgress(clan._id, weekKey);
   const defById = new Map(CLAN_QUEST_DEFS.map((d) => [d.questId, d]));
 
   return {
     weekKey,
-    quests: docs.map((d) => questPublicView(d, defById.get(d.questId), userId))
+    quests: docs.map((d) =>
+      questPublicView(d, defById.get(d.questId), userId, refreshedMembership)
+    )
   };
 }
 
 /**
  * Claim weekly clan quest reward for the calling member.
- * Idempotent via awardPoints referenceId:
- *   clan-quest-{weekKey}-{clanId}-{questId}-{userId}
- * Source CLAN_QUEST must NOT inflate weekly league scores.
+ *
+ * Idempotency key (once per user / quest / week — no clanId):
+ *   clan-quest-{weekKey}-{questId}-{userId}
+ *
+ * Award-first then stamp claimedBy. If claimedBy was stranded without a ledger
+ * entry, retry recovers via awardPoints referenceId.
  */
 export async function claimClanQuest(userId, clanId, questId) {
   const membership = await getActiveMembership(userId);
@@ -210,6 +343,8 @@ export async function claimClanQuest(userId, clanId, questId) {
   if (!def) throw httpError('Unknown quest', 404);
 
   const weekKey = currentWeekKey();
+  await ensureMemberWeek(membership, weekKey);
+  const liveMembership = await ClanMember.findById(membership._id);
   await refreshClanQuestProgress(clanId, weekKey);
 
   const quest = await ClanQuest.findOne({ clanId, weekKey, questId });
@@ -219,47 +354,56 @@ export async function claimClanQuest(userId, clanId, questId) {
     throw httpError('Quest not complete yet', 400, 'NOT_COMPLETE');
   }
 
-  if ((quest.claimedBy || []).includes(String(userId))) {
+  const eligibility = canClaimWithContribution(liveMembership, def, quest);
+  if (!eligibility.ok) {
+    throw httpError(
+      'Personal contribution required to claim this clan quest',
+      403,
+      eligibility.reason || 'NO_CONTRIBUTION'
+    );
+  }
+
+  const referenceId = clanQuestRewardReferenceId(weekKey, questId, userId);
+  const alreadyTx = await PointTransaction.findOne({
+    userId: String(userId),
+    type: 'CLAN_QUEST_REWARD',
+    referenceId
+  });
+
+  if (alreadyTx) {
+    await ClanQuest.updateOne(
+      { _id: quest._id },
+      { $addToSet: { claimedBy: String(userId) }, $set: { updatedAt: new Date() } }
+    );
     const user = await User.findOne({ telegramId: String(userId) }).select('points');
+    const refreshed = await ClanQuest.findById(quest._id);
     return {
       duplicate: true,
       ypReward: def.ypReward,
       points: user?.points ?? null,
-      quest: questPublicView(quest.toObject(), def, userId)
+      quest: questPublicView(refreshed.toObject(), def, userId, liveMembership),
+      transactionId: String(alreadyTx._id)
     };
   }
 
-  // Atomic claim slot before awarding YP
-  const claimed = await ClanQuest.findOneAndUpdate(
-    {
-      _id: quest._id,
-      claimedBy: { $ne: String(userId) },
-      progress: { $gte: def.target }
-    },
-    { $addToSet: { claimedBy: String(userId) }, $set: { updatedAt: new Date() } },
-    { new: true }
-  );
-
-  if (!claimed) {
-    const again = await ClanQuest.findById(quest._id);
-    if (again && (again.claimedBy || []).includes(String(userId))) {
-      const user = await User.findOne({ telegramId: String(userId) }).select('points');
-      return {
-        duplicate: true,
-        ypReward: def.ypReward,
-        points: user?.points ?? null,
-        quest: questPublicView(again.toObject(), def, userId)
-      };
-    }
-    throw httpError('Quest not complete yet', 400, 'NOT_COMPLETE');
+  // Award first (idempotent). claimedBy is stamped only after a successful grant
+  // attempt so a failed award is never stranded without recovery.
+  let result;
+  try {
+    result = await awardPoints(String(userId), def.ypReward, 'CLAN_QUEST_REWARD', {
+      referenceId,
+      description: `Clan quest: ${def.title}`,
+      source: POINT_SOURCES.CLAN_QUEST || 'CLAN_QUEST'
+    });
+  } catch (err) {
+    // Do not stamp claimedBy — retry can re-attempt award.
+    throw err;
   }
 
-  const referenceId = `clan-quest-${weekKey}-${clanId}-${questId}-${userId}`;
-  const result = await awardPoints(String(userId), def.ypReward, 'CLAN_QUEST_REWARD', {
-    referenceId,
-    description: `Clan quest: ${def.title}`,
-    source: POINT_SOURCES.CLAN_QUEST || 'CLAN_QUEST'
-  });
+  await ClanQuest.updateOne(
+    { _id: quest._id },
+    { $addToSet: { claimedBy: String(userId) }, $set: { updatedAt: new Date() } }
+  );
 
   if (def.cosmeticId) {
     await User.updateOne(
@@ -268,13 +412,14 @@ export async function claimClanQuest(userId, clanId, questId) {
     );
   }
 
+  const refreshed = await ClanQuest.findById(quest._id);
   return {
     duplicate: Boolean(result.duplicate),
     ypReward: def.ypReward,
     points: result.points,
-    quest: questPublicView(claimed.toObject(), def, userId),
+    quest: questPublicView(refreshed.toObject(), def, userId, liveMembership),
     transactionId: result.transaction?._id ? String(result.transaction._id) : null
   };
 }
 
-export { CLAN_QUEST_DEFS, metricField };
+export { CLAN_QUEST_DEFS, metricField, CLAN_QUEST_MIN_PERSONAL };

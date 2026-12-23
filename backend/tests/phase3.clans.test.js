@@ -31,7 +31,9 @@ import {
   recordClanActivity,
   claimClanQuest,
   getClanQuests,
-  currentWeekKey
+  currentWeekKey,
+  clanQuestRewardReferenceId,
+  refreshClanQuestProgress
 } from '../src/services/clanQuestService.js';
 import { CLAN_QUEST_DEFS } from '../src/services/clanConstants.js';
 import User from '../src/models/User.js';
@@ -497,7 +499,11 @@ describe('weekly clan quests + league isolation', () => {
     const weekKey = currentWeekKey();
     assert.equal(
       txs[0].referenceId,
-      `clan-quest-${weekKey}-${created.clan.id}-weekly-taps-q-lead`
+      clanQuestRewardReferenceId(weekKey, 'weekly-taps', 'q-lead')
+    );
+    assert.ok(
+      !txs[0].referenceId.includes(String(created.clan.id)),
+      'reward referenceId must not include clanId'
     );
 
     const afterEntry = await SeasonEntry.findOne({
@@ -508,6 +514,116 @@ describe('weekly clan quests + league isolation', () => {
 
     // Explicit source tag check
     assert.equal(POINT_SOURCES.CLAN_QUEST, 'CLAN_QUEST');
+  });
+
+  it('denies zero-contribution / late-joiner claims on completed quests', async () => {
+    await createUser('farm-lead', { points: CLAN_CREATE_YP_COST });
+    await createUser('farm-late', { points: 0 });
+    const created = await createClan('farm-lead', { name: 'Farm Gate', tag: 'FRM' });
+    const tapsDef = CLAN_QUEST_DEFS.find((d) => d.questId === 'weekly-taps');
+
+    await recordClanActivity('farm-lead', { taps: tapsDef.target });
+    await refreshClanQuestProgress(created.clan.id);
+
+    // Late joiner with zero personal contribution
+    await joinClanByCode('farm-late', created.clan.inviteCode);
+
+    await assert.rejects(
+      () => claimClanQuest('farm-late', created.clan.id, 'weekly-taps'),
+      (err) => err.code === 'NO_CONTRIBUTION' || err.status === 403
+    );
+
+    const outsiderQuests = await request(app)
+      .get(`/api/clans/${created.clan.id}/quests`)
+      .set(auth('farm-late'));
+    // farm-late IS a member now — quests readable, but claimable=false
+    assert.equal(outsiderQuests.status, 200);
+    const q = outsiderQuests.body.data.quests.find((x) => x.questId === 'weekly-taps');
+    assert.equal(q.complete, true);
+    assert.equal(q.claimable, false);
+
+    await createUser('farm-stranger', { points: 0 });
+    const stranger = await request(app)
+      .get(`/api/clans/${created.clan.id}/quests`)
+      .set(auth('farm-stranger'));
+    assert.equal(stranger.status, 403);
+  });
+
+  it('denies same-week re-claim after hopping clans (no clanId in referenceId)', async () => {
+    await createUser('hop-a', { points: CLAN_CREATE_YP_COST * 2 });
+    await createUser('hop-b', { points: CLAN_CREATE_YP_COST });
+    await createUser('hop-helper', { points: 0 });
+
+    const clanA = await createClan('hop-a', { name: 'Hop A', tag: 'HOPA' });
+    const tapsDef = CLAN_QUEST_DEFS.find((d) => d.questId === 'weekly-taps');
+    await recordClanActivity('hop-a', { taps: tapsDef.target });
+    const first = await claimClanQuest('hop-a', clanA.clan.id, 'weekly-taps');
+    assert.equal(first.duplicate, false);
+
+    await leaveClan('hop-a');
+    await User.updateOne(
+      { telegramId: 'hop-a' },
+      { $set: { clanLeaveCooldownUntil: new Date(Date.now() - 1000) } }
+    );
+
+    const clanB = await createClan('hop-b', { name: 'Hop B', tag: 'HOPB' });
+    await joinClanByCode('hop-helper', clanB.clan.inviteCode);
+    await joinClanByCode('hop-a', clanB.clan.inviteCode);
+
+    // Clan B completes the same weekly quest; hopper also contributes personally
+    await recordClanActivity('hop-helper', { taps: tapsDef.target });
+    await recordClanActivity('hop-a', { taps: 5 });
+
+    const again = await claimClanQuest('hop-a', clanB.clan.id, 'weekly-taps');
+    assert.equal(again.duplicate, true);
+
+    const txs = await PointTransaction.find({
+      userId: 'hop-a',
+      type: 'CLAN_QUEST_REWARD'
+    });
+    assert.equal(txs.length, 1);
+  });
+
+  it('recovers stranded claimedBy without YP on retry (award-first path)', async () => {
+    await createUser('strand-1', { points: CLAN_CREATE_YP_COST });
+    const created = await createClan('strand-1', { name: 'Strand', tag: 'STR' });
+    const tapsDef = CLAN_QUEST_DEFS.find((d) => d.questId === 'weekly-taps');
+    await recordClanActivity('strand-1', { taps: tapsDef.target });
+    await refreshClanQuestProgress(created.clan.id);
+
+    const weekKey = currentWeekKey();
+    const quest = await ClanQuest.findOne({
+      clanId: created.clan.id,
+      weekKey,
+      questId: 'weekly-taps'
+    });
+    // Simulate stranded claim stamp with no ledger grant
+    quest.claimedBy = ['strand-1'];
+    await quest.save();
+
+    assert.equal(
+      await PointTransaction.countDocuments({
+        userId: 'strand-1',
+        type: 'CLAN_QUEST_REWARD'
+      }),
+      0
+    );
+
+    const before = await User.findOne({ telegramId: 'strand-1' });
+    const recovered = await claimClanQuest('strand-1', created.clan.id, 'weekly-taps');
+    assert.equal(recovered.duplicate, false);
+    const after = await User.findOne({ telegramId: 'strand-1' });
+    assert.equal(after.points, before.points + tapsDef.ypReward);
+
+    const txs = await PointTransaction.find({
+      userId: 'strand-1',
+      type: 'CLAN_QUEST_REWARD'
+    });
+    assert.equal(txs.length, 1);
+    assert.equal(
+      txs[0].referenceId,
+      clanQuestRewardReferenceId(weekKey, 'weekly-taps', 'strand-1')
+    );
   });
 });
 
@@ -596,5 +712,48 @@ describe('HTTP surfaces', () => {
       .send({ reason: 'spam name' });
     assert.equal(report.status, 201);
     assert.equal(await ClanReport.countDocuments({}), 1);
+
+    const dupReport = await request(app)
+      .post(`/api/clans/${created.clan.id}/report`)
+      .set(auth('http-app'))
+      .send({ reason: 'again' });
+    assert.equal(dupReport.status, 409);
+  });
+
+  it('GET /api/clans/:id omits inviteCode for non-members', async () => {
+    await createUser('inv-lead', { points: CLAN_CREATE_YP_COST });
+    await createUser('inv-outsider', { points: 0 });
+    const created = await createClan('inv-lead', {
+      name: 'Invite Gate',
+      tag: 'INV'
+    });
+
+    const memberView = await request(app)
+      .get(`/api/clans/${created.clan.id}`)
+      .set(auth('inv-lead'));
+    assert.equal(memberView.status, 200);
+    assert.ok(memberView.body.data.inviteCode);
+    assert.equal(memberView.body.data.inviteCode, created.clan.inviteCode);
+
+    const outsiderView = await request(app)
+      .get(`/api/clans/${created.clan.id}`)
+      .set(auth('inv-outsider'));
+    assert.equal(outsiderView.status, 200);
+    assert.equal(outsiderView.body.data.inviteCode, undefined);
+    assert.ok(!('inviteCode' in outsiderView.body.data));
+  });
+
+  it('records CLAN_CREATE_COST ledger for non-member creation', async () => {
+    await createUser('cost-1', { points: CLAN_CREATE_YP_COST });
+    const created = await createClan('cost-1', { name: 'Costly', tag: 'COST' });
+    assert.equal(created.creationCost, CLAN_CREATE_YP_COST);
+    const tx = await PointTransaction.findOne({
+      userId: 'cost-1',
+      type: 'CLAN_CREATE_COST',
+      referenceId: `clan-create-${created.clan.id}`
+    });
+    assert.ok(tx);
+    assert.equal(tx.amount, -CLAN_CREATE_YP_COST);
   });
 });
+

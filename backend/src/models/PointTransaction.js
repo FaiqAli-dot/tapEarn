@@ -15,7 +15,8 @@ export const POINT_TYPES = [
   'LIFETIME_MILESTONE',
   'SEASON_REWARD',
   'BOSS_REWARD',
-  'CLAN_QUEST_REWARD'
+  'CLAN_QUEST_REWARD',
+  'CLAN_CREATE_COST'
 ];
 
 const pointTransactionSchema = new mongoose.Schema({

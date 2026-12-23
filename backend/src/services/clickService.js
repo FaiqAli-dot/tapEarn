@@ -97,7 +97,10 @@ export async function processSingleTap(telegramId) {
   await onPointsEarned(telegramId, pointsEarned);
   await maybeCreditActiveReferral(telegramId);
   if (clansEnabled()) {
-    await recordClanActivity(telegramId, { taps: 1 }).catch(() => {});
+    // Fire-and-forget — do not block tap latency on clan quest bookkeeping.
+    void recordClanActivity(telegramId, { taps: 1 }).catch((err) => {
+      console.error('Clan tap activity failed:', err?.message || err);
+    });
   }
 
   // Member 2× tap power applies to boss damage; energy already gated above.
@@ -185,7 +188,10 @@ export async function processTapBatch(telegramId, requestedTapCount) {
   await onPointsEarned(telegramId, pointsEarned);
   await maybeCreditActiveReferral(telegramId);
   if (clansEnabled()) {
-    await recordClanActivity(telegramId, { taps: tapCount }).catch(() => {});
+    // Fire-and-forget — do not block tap latency on clan quest bookkeeping.
+    void recordClanActivity(telegramId, { taps: tapCount }).catch((err) => {
+      console.error('Clan tap activity failed:', err?.message || err);
+    });
   }
 
   // Damage = effectiveTapPower (member 2×) × validated taps; energy already gated.

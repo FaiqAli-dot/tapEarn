@@ -255,7 +255,9 @@ export async function claimQuest(userId, questId) {
 
   await recordStreakActivity(userId, 'quest');
   if (clansEnabled()) {
-    await recordClanActivity(userId, { questsCompleted: 1 }).catch(() => {});
+    void recordClanActivity(userId, { questsCompleted: 1 }).catch((err) => {
+      console.error('Clan quest activity failed:', err?.message || err);
+    });
   }
 
   const refreshed = await User.findOne({ telegramId: userId });

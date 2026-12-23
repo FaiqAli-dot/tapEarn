@@ -195,7 +195,9 @@ export async function applyBossDamage(userId, tapPower, validatedTapCount, now =
   after = await stampCrossedMilestones(damageable._id, now);
 
   if (appliedDamage > 0 && clansEnabled()) {
-    await recordClanActivity(userId, { bossDamage: appliedDamage }).catch(() => {});
+    void recordClanActivity(userId, { bossDamage: appliedDamage }).catch((err) => {
+      console.error('Clan boss activity failed:', err?.message || err);
+    });
   }
 
   // Per-user milestone grants for already-reached percents (covers late qualifiers

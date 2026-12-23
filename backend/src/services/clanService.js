@@ -5,6 +5,7 @@ import ClanApplication from '../models/ClanApplication.js';
 import ClanReport from '../models/ClanReport.js';
 import User from '../models/User.js';
 import SeasonEntry from '../models/SeasonEntry.js';
+import PointTransaction from '../models/PointTransaction.js';
 import { isFeatureEnabled } from '../config/featureFlags.js';
 import { isSubscriptionActive } from './subscriptionPerk.js';
 import { ensureCurrentSeason } from './seasonService.js';
@@ -60,9 +61,13 @@ function colorPayload(colorId) {
   };
 }
 
-export function publicClanSummary(clan) {
+/**
+ * Public clan summary. inviteCode is omitted unless includeInviteCode=true
+ * (active members / admin only — never for arbitrary authenticated viewers).
+ */
+export function publicClanSummary(clan, { includeInviteCode = false } = {}) {
   if (!clan) return null;
-  return {
+  const summary = {
     id: String(clan._id),
     name: clan.name,
     tag: clan.tag,
@@ -73,9 +78,12 @@ export function publicClanSummary(clan) {
     memberCount: clan.memberCount,
     memberCap: clan.memberCap || CLAN_MEMBER_CAP,
     status: clan.status,
-    inviteCode: clan.inviteCode,
     createdAt: clan.createdAt
   };
+  if (includeInviteCode && clan.inviteCode) {
+    summary.inviteCode = clan.inviteCode;
+  }
+  return summary;
 }
 
 function generateInviteCode() {
@@ -130,29 +138,48 @@ function canManageTarget(actorRole, targetRole) {
 
 /**
  * Sum of current members' current-season SeasonEntry.score (Phase 1 read-only).
+ * Optional `season` / `scoreByUser` avoid N+1 when batching leaderboards.
  */
-export async function computeClanSeasonScore(clanId, now = new Date()) {
-  const members = await ClanMember.find({ clanId, status: 'ACTIVE' })
-    .select('userId')
-    .lean();
-  if (!members.length) return { seasonScore: 0, seasonKey: null, memberScores: [] };
-
-  let season = null;
-  try {
-    season = await ensureCurrentSeason(now);
-  } catch {
-    return { seasonScore: 0, seasonKey: null, memberScores: [] };
+export async function computeClanSeasonScore(
+  clanId,
+  now = new Date(),
+  { season: providedSeason = null, scoreByUser: providedScores = null, memberUserIds = null } = {}
+) {
+  let userIds = memberUserIds;
+  if (!userIds) {
+    const members = await ClanMember.find({ clanId, status: 'ACTIVE' })
+      .select('userId')
+      .lean();
+    userIds = members.map((m) => String(m.userId));
+  }
+  if (!userIds.length) {
+    return {
+      seasonScore: 0,
+      seasonKey: providedSeason?.seasonKey || null,
+      memberScores: []
+    };
   }
 
-  const userIds = members.map((m) => String(m.userId));
-  const entries = await SeasonEntry.find({
-    seasonId: season._id,
-    userId: { $in: userIds }
-  })
-    .select('userId score')
-    .lean();
+  let season = providedSeason;
+  if (!season) {
+    try {
+      season = await ensureCurrentSeason(now);
+    } catch {
+      return { seasonScore: 0, seasonKey: null, memberScores: [] };
+    }
+  }
 
-  const scoreByUser = new Map(entries.map((e) => [String(e.userId), Number(e.score) || 0]));
+  let scoreByUser = providedScores;
+  if (!scoreByUser) {
+    const entries = await SeasonEntry.find({
+      seasonId: season._id,
+      userId: { $in: userIds }
+    })
+      .select('userId score')
+      .lean();
+    scoreByUser = new Map(entries.map((e) => [String(e.userId), Number(e.score) || 0]));
+  }
+
   const memberScores = userIds.map((uid) => ({
     // Internal only — never expose userId in public payloads.
     _userId: uid,
@@ -214,7 +241,7 @@ export async function getClanDetail(clanId, viewerUserId = null) {
     : null;
 
   return {
-    ...publicClanSummary(clan),
+    ...publicClanSummary(clan, { includeInviteCode: Boolean(myMembership) }),
     members,
     seasonScore: season.seasonScore,
     seasonKey: season.seasonKey,
@@ -297,8 +324,9 @@ export async function createClan(userId, payload = {}) {
   const isMember = isSubscriptionActive(user);
   const creationCost = isMember ? 0 : CLAN_CREATE_YP_COST;
 
+  let charged = null;
   if (creationCost > 0) {
-    const charged = await User.findOneAndUpdate(
+    charged = await User.findOneAndUpdate(
       {
         telegramId: String(userId),
         points: { $gte: creationCost },
@@ -329,6 +357,11 @@ export async function createClan(userId, payload = {}) {
     inviteCode = generateInviteCode();
   }
 
+  async function refundCreationCost() {
+    if (creationCost <= 0) return;
+    await User.updateOne({ telegramId: String(userId) }, { $inc: { points: creationCost } });
+  }
+
   let clan;
   try {
     clan = await Clan.create({
@@ -346,9 +379,7 @@ export async function createClan(userId, payload = {}) {
       leaderUserId: String(userId)
     });
   } catch (err) {
-    if (creationCost > 0) {
-      await User.updateOne({ telegramId: String(userId) }, { $inc: { points: creationCost } });
-    }
+    await refundCreationCost();
     if (err?.code === 11000) {
       throw httpError('Clan tag already taken', 409, 'TAG_TAKEN');
     }
@@ -365,20 +396,35 @@ export async function createClan(userId, payload = {}) {
     });
   } catch (err) {
     await Clan.deleteOne({ _id: clan._id });
-    if (creationCost > 0) {
-      await User.updateOne({ telegramId: String(userId) }, { $inc: { points: creationCost } });
-    }
+    await refundCreationCost();
     if (err?.code === 11000) {
       throw httpError('Already in a clan', 409, 'ALREADY_IN_CLAN');
     }
     throw err;
   }
 
+  if (creationCost > 0) {
+    try {
+      await PointTransaction.create({
+        userId: String(userId),
+        amount: -creationCost,
+        type: 'CLAN_CREATE_COST',
+        referenceId: `clan-create-${clan._id}`,
+        description: `Clan creation cost ([${tag}])`,
+        seasonScoreApplied: true,
+        seasonScoreAmount: 0
+      });
+    } catch (err) {
+      // Non-fatal ledger failure — balance already deducted; log for ops.
+      console.error('Clan create cost ledger failed:', err?.message || err);
+    }
+  }
+
   const refreshed = await User.findOne({ telegramId: String(userId) }).select('points');
   return {
     clan: await getClanDetail(clan._id, userId),
     creationCost,
-    points: refreshed?.points ?? null
+    points: refreshed?.points ?? charged?.points ?? null
   };
 }
 
@@ -579,6 +625,7 @@ export async function reviewApplication(actorUserId, applicationId, decision) {
 
 /**
  * Transfer leadership to longest-tenured officer, else longest-tenured member.
+ * Atomic: promotes one candidate and demotes any other LEADER rows in the clan.
  */
 async function autoTransferLeadership(clanId, excludingUserId) {
   const candidates = await ClanMember.find({
@@ -595,12 +642,27 @@ async function autoTransferLeadership(clanId, excludingUserId) {
   const pool = officers.length ? officers : candidates;
   const next = pool[0];
 
-  await ClanMember.updateOne({ _id: next._id }, { $set: { role: 'LEADER' } });
+  const promoted = await ClanMember.findOneAndUpdate(
+    { _id: next._id, status: 'ACTIVE' },
+    { $set: { role: 'LEADER', updatedAt: new Date() } },
+    { new: true }
+  );
+  if (!promoted) return null;
+
+  await ClanMember.updateMany(
+    {
+      clanId,
+      status: 'ACTIVE',
+      _id: { $ne: promoted._id },
+      role: 'LEADER'
+    },
+    { $set: { role: 'OFFICER', updatedAt: new Date() } }
+  );
   await Clan.updateOne(
     { _id: clanId },
-    { $set: { leaderUserId: String(next.userId), updatedAt: new Date() } }
+    { $set: { leaderUserId: String(promoted.userId), updatedAt: new Date() } }
   );
-  return next;
+  return promoted;
 }
 
 async function disbandClanInternal(clan, reason, actor) {
@@ -624,22 +686,29 @@ async function disbandClanInternal(clan, reason, actor) {
 }
 
 export async function leaveClan(userId) {
-  const membership = await requireActiveMembership(userId);
-  const clan = await Clan.findById(membership.clanId);
-  if (!clan || clan.status !== 'ACTIVE') {
-    throw httpError('Clan not found', 404);
+  const now = new Date();
+  // Atomic leave claim — concurrent leave/kick cannot double-decrement.
+  const leftMembership = await ClanMember.findOneAndUpdate(
+    { userId: String(userId), status: 'ACTIVE' },
+    { $set: { status: 'LEFT', leftAt: now, updatedAt: now } },
+    { new: false }
+  );
+  if (!leftMembership) {
+    throw httpError('You are not in a clan', 404, 'NOT_IN_CLAN');
   }
 
-  const now = new Date();
-  const remaining = await ClanMember.countDocuments({
-    clanId: clan._id,
-    status: 'ACTIVE',
-    userId: { $ne: String(userId) }
-  });
-
-  membership.status = 'LEFT';
-  membership.leftAt = now;
-  await membership.save();
+  const clan = await Clan.findById(leftMembership.clanId);
+  if (!clan || clan.status !== 'ACTIVE') {
+    await User.updateOne(
+      { telegramId: String(userId) },
+      {
+        $set: {
+          clanLeaveCooldownUntil: new Date(now.getTime() + CLAN_LEAVE_COOLDOWN_MS)
+        }
+      }
+    );
+    throw httpError('Clan not found', 404);
+  }
 
   await Clan.updateOne(
     { _id: clan._id, memberCount: { $gt: 0 } },
@@ -655,8 +724,13 @@ export async function leaveClan(userId) {
     }
   );
 
+  const remaining = await ClanMember.countDocuments({
+    clanId: clan._id,
+    status: 'ACTIVE'
+  });
+
   let transferredTo = null;
-  if (membership.role === 'LEADER') {
+  if (leftMembership.role === 'LEADER') {
     if (remaining === 0) {
       await disbandClanInternal(clan, 'Last member left', userId);
     } else {
@@ -687,31 +761,45 @@ export async function kickMemberByMembershipId(actorUserId, membershipId) {
     throw httpError('Officers and leaders only', 403, 'FORBIDDEN');
   }
 
-  const target = await ClanMember.findById(membershipId);
-  if (!target || target.status !== 'ACTIVE' || String(target.clanId) !== String(actor.clanId)) {
+  const preview = await ClanMember.findById(membershipId);
+  if (
+    !preview ||
+    preview.status !== 'ACTIVE' ||
+    String(preview.clanId) !== String(actor.clanId)
+  ) {
     throw httpError('Member not found', 404);
   }
-  if (String(target.userId) === String(actorUserId)) {
+  if (String(preview.userId) === String(actorUserId)) {
     throw httpError('Cannot kick yourself — leave instead', 400);
   }
-  if (!canManageTarget(actor.role, target.role)) {
+  if (!canManageTarget(actor.role, preview.role)) {
     throw httpError('Cannot kick equal or higher rank', 403, 'FORBIDDEN');
   }
 
-  target.status = 'KICKED';
-  target.leftAt = new Date();
-  await target.save();
+  const now = new Date();
+  const target = await ClanMember.findOneAndUpdate(
+    {
+      _id: membershipId,
+      clanId: actor.clanId,
+      status: 'ACTIVE'
+    },
+    { $set: { status: 'KICKED', leftAt: now, updatedAt: now } },
+    { new: false }
+  );
+  if (!target) {
+    throw httpError('Member not found', 404);
+  }
 
   await Clan.updateOne(
     { _id: actor.clanId, memberCount: { $gt: 0 } },
-    { $inc: { memberCount: -1 }, $set: { updatedAt: new Date() } }
+    { $inc: { memberCount: -1 }, $set: { updatedAt: now } }
   );
 
   await User.updateOne(
     { telegramId: String(target.userId) },
     {
       $set: {
-        clanLeaveCooldownUntil: new Date(Date.now() + CLAN_LEAVE_COOLDOWN_MS)
+        clanLeaveCooldownUntil: new Date(now.getTime() + CLAN_LEAVE_COOLDOWN_MS)
       }
     }
   );
@@ -796,13 +884,43 @@ export async function transferLeadership(actorUserId, membershipIdOrUserId) {
     throw httpError('Already leader', 400);
   }
 
-  target.role = 'LEADER';
-  await target.save();
-  actor.role = 'OFFICER';
-  await actor.save();
+  // Atomic claim: only the current LEADER row can demote itself.
+  const demoted = await ClanMember.findOneAndUpdate(
+    { _id: actor._id, status: 'ACTIVE', role: 'LEADER' },
+    { $set: { role: 'OFFICER', updatedAt: new Date() } },
+    { new: true }
+  );
+  if (!demoted) {
+    throw httpError('Only the leader can transfer leadership', 403, 'FORBIDDEN');
+  }
+
+  const promoted = await ClanMember.findOneAndUpdate(
+    { _id: target._id, clanId: actor.clanId, status: 'ACTIVE' },
+    { $set: { role: 'LEADER', updatedAt: new Date() } },
+    { new: true }
+  );
+  if (!promoted) {
+    // Roll back actor to LEADER if target vanished mid-transfer.
+    await ClanMember.updateOne(
+      { _id: actor._id, status: 'ACTIVE' },
+      { $set: { role: 'LEADER', updatedAt: new Date() } }
+    );
+    throw httpError('Member not found', 404);
+  }
+
+  await ClanMember.updateMany(
+    {
+      clanId: actor.clanId,
+      status: 'ACTIVE',
+      _id: { $nin: [promoted._id, demoted._id] },
+      role: 'LEADER'
+    },
+    { $set: { role: 'OFFICER', updatedAt: new Date() } }
+  );
+
   await Clan.updateOne(
     { _id: actor.clanId },
-    { $set: { leaderUserId: String(target.userId), updatedAt: new Date() } }
+    { $set: { leaderUserId: String(promoted.userId), updatedAt: new Date() } }
   );
 
   return { transferred: true };
@@ -810,7 +928,7 @@ export async function transferLeadership(actorUserId, membershipIdOrUserId) {
 
 /**
  * Clan season leaderboard — ranked by sum of members' SeasonEntry.score.
- * No raw Telegram IDs in the response.
+ * Batched (no per-clan N+1). No raw Telegram IDs in the response.
  */
 export async function getClanLeaderboard({ limit = 20 } = {}) {
   const safeLimit = Math.min(Math.max(Number(limit) || 20, 1), 100);
@@ -819,16 +937,48 @@ export async function getClanLeaderboard({ limit = 20 } = {}) {
     return { seasonKey: null, entries: [] };
   }
 
-  let seasonKey = null;
-  const scored = [];
-  for (const clan of clans) {
-    const { seasonScore, seasonKey: key } = await computeClanSeasonScore(clan._id);
-    if (key) seasonKey = key;
-    scored.push({
-      clan,
-      seasonScore
-    });
+  let season = null;
+  try {
+    season = await ensureCurrentSeason();
+  } catch {
+    return { seasonKey: null, entries: [] };
   }
+
+  const clanIds = clans.map((c) => c._id);
+  const members = await ClanMember.find({
+    clanId: { $in: clanIds },
+    status: 'ACTIVE'
+  })
+    .select('clanId userId')
+    .lean();
+
+  const membersByClan = new Map();
+  const allUserIds = new Set();
+  for (const m of members) {
+    const cid = String(m.clanId);
+    if (!membersByClan.has(cid)) membersByClan.set(cid, []);
+    membersByClan.get(cid).push(String(m.userId));
+    allUserIds.add(String(m.userId));
+  }
+
+  const entries = await SeasonEntry.find({
+    seasonId: season._id,
+    userId: { $in: [...allUserIds] }
+  })
+    .select('userId score')
+    .lean();
+  const scoreByUser = new Map(
+    entries.map((e) => [String(e.userId), Number(e.score) || 0])
+  );
+
+  const scored = clans.map((clan) => {
+    const userIds = membersByClan.get(String(clan._id)) || [];
+    const seasonScore = userIds.reduce(
+      (sum, uid) => sum + (scoreByUser.get(uid) || 0),
+      0
+    );
+    return { clan, seasonScore };
+  });
 
   scored.sort((a, b) => {
     if (b.seasonScore !== a.seasonScore) return b.seasonScore - a.seasonScore;
@@ -836,7 +986,7 @@ export async function getClanLeaderboard({ limit = 20 } = {}) {
   });
 
   return {
-    seasonKey,
+    seasonKey: season.seasonKey,
     entries: scored.slice(0, safeLimit).map((row, index) => ({
       rank: index + 1,
       name: row.clan.name,
@@ -858,19 +1008,35 @@ export async function reportClan(reporterUserId, clanId, reason, detail = '') {
   if (!cleanReason) throw httpError('Reason is required');
   const cleanDetail = String(detail || '').trim().slice(0, 1000);
 
-  const report = await ClanReport.create({
+  const existingOpen = await ClanReport.findOne({
     clanId: clan._id,
     reporterUserId: String(reporterUserId),
-    reason: cleanReason,
-    detail: cleanDetail,
     status: 'OPEN'
   });
+  if (existingOpen) {
+    throw httpError('You already have an open report for this clan', 409, 'REPORT_EXISTS');
+  }
 
-  return {
-    id: String(report._id),
-    status: report.status,
-    createdAt: report.createdAt
-  };
+  try {
+    const report = await ClanReport.create({
+      clanId: clan._id,
+      reporterUserId: String(reporterUserId),
+      reason: cleanReason,
+      detail: cleanDetail,
+      status: 'OPEN'
+    });
+
+    return {
+      id: String(report._id),
+      status: report.status,
+      createdAt: report.createdAt
+    };
+  } catch (err) {
+    if (err?.code === 11000) {
+      throw httpError('You already have an open report for this clan', 409, 'REPORT_EXISTS');
+    }
+    throw err;
+  }
 }
 
 export async function adminRenameClan(actor, clanId, newName) {
@@ -894,7 +1060,7 @@ export async function adminRenameClan(actor, clanId, newName) {
   });
   await clan.save();
 
-  return publicClanSummary(clan);
+  return publicClanSummary(clan, { includeInviteCode: true });
 }
 
 export async function adminDisbandClan(actor, clanId, reason = 'Admin disband') {
@@ -919,7 +1085,7 @@ export async function adminListClans({ limit = 50, status = 'ACTIVE' } = {}) {
     .limit(safeLimit)
     .lean();
   return clans.map((c) => ({
-    ...publicClanSummary(c),
+    ...publicClanSummary(c, { includeInviteCode: true }),
     leaderUserId: c.leaderUserId,
     auditLog: c.auditLog || []
   }));

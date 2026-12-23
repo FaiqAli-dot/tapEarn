@@ -117,19 +117,14 @@ const ClanScreen: React.FC = () => {
     return leaderboard.find((e) => e.tag === clan.tag) || null
   }, [clan, leaderboard])
 
-  const inviteLink = useMemo(() => {
-    if (!clan?.inviteCode) return ''
-    return `https://t.me/YORZAEARNBOT?start=clan_${clan.inviteCode}`
-  }, [clan?.inviteCode])
-
   const copyInvite = async () => {
-    if (!inviteLink) return
+    if (!clan?.inviteCode) return
     try {
-      await navigator.clipboard.writeText(inviteLink)
+      await navigator.clipboard.writeText(clan.inviteCode)
       setCopied(true)
       window.setTimeout(() => setCopied(false), 2000)
     } catch {
-      setError('Could not copy invite link')
+      setError('Could not copy invite code')
     }
   }
 
@@ -560,19 +555,29 @@ const ClanScreen: React.FC = () => {
               </div>
             </div>
 
-            <div className="border border-white/10 p-3 flex items-center justify-between gap-2">
-              <div className="min-w-0">
-                <p className="text-[10px] uppercase tracking-wider text-white/40">Invite link</p>
-                <p className="text-xs truncate text-white/70">{inviteLink}</p>
+            {clan.inviteCode && (
+              <div className="border border-white/10 p-3 flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-[10px] uppercase tracking-wider text-white/40">
+                    Invite code
+                  </p>
+                  <p className="text-sm font-mono tracking-wider text-white/90">
+                    {clan.inviteCode}
+                  </p>
+                  <p className="text-[10px] text-white/40 mt-1">
+                    Share this code — friends join via Clans → Join (not a deep link).
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={copyInvite}
+                  className="p-2 border border-white/15 text-[#e8c547]"
+                  aria-label="Copy invite code"
+                >
+                  {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={copyInvite}
-                className="p-2 border border-white/15 text-[#e8c547]"
-              >
-                {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
-              </button>
-            </div>
+            )}
 
             <section>
               <h3 className="text-sm font-semibold mb-2">Weekly clan quests</h3>
