@@ -122,11 +122,32 @@ export interface AdminReferralPayout {
   referrerUsername: string | null;
   referrerWalletAddress: string | null;
   referrerShareStars: number;
-  referrerShareStatus: 'PENDING' | 'SETTLED' | 'NONE' | string;
+  referrerShareStatus: 'PENDING' | 'SETTLED' | 'NONE' | 'VOIDED' | string;
   settlementTxHash: string | null;
   settledAt?: string | null;
   explorerUrl?: string | null;
   referredUserId?: string | null;
+}
+
+export interface AdminStarsRefund {
+  paymentId: string;
+  userId: string;
+  status: string;
+  starsAmount: number | null;
+  telegramPaymentChargeId: string | null;
+  confirmedAt: string | null;
+  subscriptionStartsAt: string | null;
+  subscriptionExpiresAt: string | null;
+  referrerShareStars: number;
+  referrerShareStatus: string;
+  refundStatus: string;
+  refundRequestedAt: string | null;
+  refundRequestedBy: string | null;
+  refundApprovedBy: string | null;
+  refundExecutedAt: string | null;
+  refundLog: Array<{ action: string; actor: string | null; detail?: string; at: string }>;
+  isAutoRenewInvoice: boolean;
+  isRecurring: boolean;
 }
 
 class ApiService {
@@ -434,6 +455,7 @@ class ApiService {
     invoiceLink: string
     paymentId: string
     stars: number
+    autoRenew?: boolean
   }> {
     return this.request('/payments/stars/invoice', { method: 'POST' });
   }
@@ -604,6 +626,38 @@ class ApiService {
     const result = await this.request(
       `/admin-panel/referral-payouts/${encodeURIComponent(paymentId)}/settle`,
       { method: 'POST', body: JSON.stringify({ txHash }) },
+      'admin-panel'
+    );
+    return result.data;
+  }
+
+  async adminListStarsRefunds(): Promise<AdminStarsRefund[]> {
+    const result = await this.request('/admin-panel/stars-refunds', {}, 'admin-panel');
+    return result.data;
+  }
+
+  async adminRequestStarsRefund(paymentId: string): Promise<AdminStarsRefund> {
+    const result = await this.request(
+      `/admin-panel/stars-refunds/${encodeURIComponent(paymentId)}/request`,
+      { method: 'POST', body: JSON.stringify({}) },
+      'admin-panel'
+    );
+    return result.data;
+  }
+
+  async adminRejectStarsRefund(paymentId: string, reason = ''): Promise<AdminStarsRefund> {
+    const result = await this.request(
+      `/admin-panel/stars-refunds/${encodeURIComponent(paymentId)}/reject`,
+      { method: 'POST', body: JSON.stringify({ reason }) },
+      'admin-panel'
+    );
+    return result.data;
+  }
+
+  async adminApproveStarsRefund(paymentId: string): Promise<AdminStarsRefund> {
+    const result = await this.request(
+      `/admin-panel/stars-refunds/${encodeURIComponent(paymentId)}/approve`,
+      { method: 'POST', body: JSON.stringify({}) },
       'admin-panel'
     );
     return result.data;

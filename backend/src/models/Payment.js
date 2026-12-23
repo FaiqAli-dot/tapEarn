@@ -1,5 +1,15 @@
 import mongoose from 'mongoose';
 
+const refundLogEntrySchema = new mongoose.Schema(
+  {
+    action: { type: String, required: true },
+    actor: { type: String, default: null },
+    detail: { type: String, default: '' },
+    at: { type: Date, default: Date.now }
+  },
+  { _id: false }
+);
+
 const paymentSchema = new mongoose.Schema({
   userId: { type: String, required: true, index: true },
   externalPaymentId: { type: String, required: true, unique: true },
@@ -18,7 +28,8 @@ const paymentSchema = new mongoose.Schema({
       'CONFIRMED',
       'PARTIALLY_SETTLED',
       'FAILED',
-      'EXPIRED'
+      'EXPIRED',
+      'REFUNDED'
     ],
     default: 'CONFIRMED'
   },
@@ -66,16 +77,39 @@ const paymentSchema = new mongoose.Schema({
 
   starsAmount: { type: Number, default: null },
   invoiceLink: { type: String, default: null },
-  telegramPaymentChargeId: { type: String, default: null },
+  /** Omit when unset — partial unique index only applies to string values. */
+  telegramPaymentChargeId: { type: String },
+  /** True when createInvoiceLink used subscription_period (Telegram auto-renew). */
+  isAutoRenewInvoice: { type: Boolean, default: false },
+  isRecurring: { type: Boolean, default: false },
+  isFirstRecurring: { type: Boolean, default: false },
+  telegramSubscriptionExpirationAt: { type: Date, default: null },
+  /** Links a renewal charge row to the original invoice Payment. */
+  parentInvoicePaymentId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Payment',
+    default: null
+  },
   referrerShareStars: { type: Number, default: 0 },
   referrerShareStatus: {
     type: String,
-    enum: ['NONE', 'PENDING', 'SETTLED'],
+    enum: ['NONE', 'PENDING', 'SETTLED', 'VOIDED'],
     default: 'NONE'
   },
-  /** Manual TON testnet transfer hash after admin settles Stars referral share. */
+  /** Manual TON transfer hash after admin settles Stars referral share. */
   settlementTxHash: { type: String, default: null },
   settledAt: { type: Date, default: null },
+
+  refundStatus: {
+    type: String,
+    enum: ['NONE', 'REQUESTED', 'APPROVED', 'REJECTED', 'EXECUTED'],
+    default: 'NONE'
+  },
+  refundRequestedAt: { type: Date, default: null },
+  refundRequestedBy: { type: String, default: null },
+  refundApprovedBy: { type: String, default: null },
+  refundExecutedAt: { type: Date, default: null },
+  refundLog: { type: [refundLogEntrySchema], default: [] },
 
   createdAt: { type: Date, default: Date.now },
   updatedAt: { type: Date, default: Date.now }
@@ -84,6 +118,15 @@ const paymentSchema = new mongoose.Schema({
 paymentSchema.index(
   { userId: 1, paymentKind: 1, status: 1 },
   { name: 'user_kind_status' }
+);
+
+paymentSchema.index(
+  { telegramPaymentChargeId: 1 },
+  {
+    name: 'telegram_payment_charge_id_unique',
+    unique: true,
+    partialFilterExpression: { telegramPaymentChargeId: { $type: 'string' } }
+  }
 );
 
 paymentSchema.pre('save', function saveTimestamp(next) {

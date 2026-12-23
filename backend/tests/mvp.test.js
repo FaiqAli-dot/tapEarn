@@ -217,8 +217,8 @@ describe('Campaign completion', () => {
     await createUser('700');
 
     const campaign = await Campaign.create({
-      type: 'VIDEO',
-      title: 'Watch promo',
+      type: 'SPONSORED_POST',
+      title: 'Promo task',
       rewardPoints: 250,
       status: 'ACTIVE',
       startDate: new Date(Date.now() - 1000)

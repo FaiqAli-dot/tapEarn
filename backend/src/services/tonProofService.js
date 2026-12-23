@@ -172,11 +172,26 @@ export async function verifyTonProof(telegramId, payload) {
     user.walletVerifiedAt = null;
   }
 
+  const taken = await User.findOne({
+    walletAddress: normalizedAddress,
+    telegramId: { $ne: String(telegramId) }
+  });
+  if (taken) {
+    throw new Error('This TON wallet is already linked to another account');
+  }
+
   user.walletAddress = normalizedAddress;
   user.walletConnected = true;
   user.walletVerified = true;
   user.walletVerifiedAt = new Date();
-  await user.save();
+  try {
+    await user.save();
+  } catch (error) {
+    if (error.code === 11000) {
+      throw new Error('This TON wallet is already linked to another account');
+    }
+    throw error;
+  }
 
   return {
     walletAddress: user.walletAddress,

@@ -36,8 +36,16 @@ const getOrCreateUser = async (telegramId, userData = {}) => {
       await user.save();
 
       if (userData.start) {
-        await applyReferralOnSignup(user, userData.start);
-        await user.save();
+        try {
+          await applyReferralOnSignup(user, userData.start);
+          await user.save();
+        } catch (referralError) {
+          // Velocity limits (429) or other referral issues must not block signup.
+          console.warn(
+            'Referral apply skipped:',
+            referralError.message || referralError
+          );
+        }
       }
     } else {
       const today = getUtcDateString();

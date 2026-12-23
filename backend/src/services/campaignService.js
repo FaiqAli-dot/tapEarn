@@ -1,8 +1,13 @@
 import Campaign from '../models/Campaign.js';
 import CampaignCompletion from '../models/CampaignCompletion.js';
+import { isFeatureEnabled } from '../config/featureFlags.js';
 import { awardPoints } from './pointsService.js';
 import { awardXp } from './xpService.js';
 import { onCampaignCompleted, onPointsEarned } from './questService.js';
+
+function videoEarnDisabled() {
+  return isFeatureEnabled('FEATURE_DISABLE_VIDEO_EARN');
+}
 
 function deriveStatus(campaign) {
   if (campaign.status === 'INACTIVE') return 'INACTIVE';
@@ -23,7 +28,11 @@ export async function listActiveCampaigns() {
     $or: [{ endDate: null }, { endDate: { $gte: now } }]
   }).sort({ createdAt: -1 });
 
-  return campaigns.filter((c) => c.isCurrentlyActive());
+  return campaigns.filter((c) => {
+    if (!c.isCurrentlyActive()) return false;
+    if (videoEarnDisabled() && c.type === 'VIDEO') return false;
+    return true;
+  });
 }
 
 /** Active campaigns with per-user completion flags for Mini App rehydrate. */
@@ -100,6 +109,12 @@ export async function completeCampaign(userId, campaignId) {
   const campaign = await Campaign.findById(campaignId);
   if (!campaign) {
     throw new Error('Campaign not found');
+  }
+
+  if (videoEarnDisabled() && campaign.type === 'VIDEO') {
+    const err = new Error('Video earn campaigns are disabled');
+    err.status = 403;
+    throw err;
   }
 
   if (!campaign.isCurrentlyActive()) {

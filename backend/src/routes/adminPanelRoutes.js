@@ -6,7 +6,11 @@ import {
   adminPanelChangeCredentials,
   adminPanelMe,
   adminListReferralPayouts,
-  adminSettleReferralPayout
+  adminSettleReferralPayout,
+  adminListStarsRefunds,
+  adminRequestStarsRefund,
+  adminRejectStarsRefund,
+  adminApproveStarsRefund
 } from '../controllers/adminPanelController.js';
 
 const router = express.Router();
@@ -27,6 +31,26 @@ router.post(
   requireAuth,
   requireAdminPanel,
   adminSettleReferralPayout
+);
+
+router.get('/stars-refunds', requireAuth, requireAdminPanel, adminListStarsRefunds);
+router.post(
+  '/stars-refunds/:paymentId/request',
+  requireAuth,
+  requireAdminPanel,
+  adminRequestStarsRefund
+);
+router.post(
+  '/stars-refunds/:paymentId/reject',
+  requireAuth,
+  requireAdminPanel,
+  adminRejectStarsRefund
+);
+router.post(
+  '/stars-refunds/:paymentId/approve',
+  requireAuth,
+  requireAdminPanel,
+  adminApproveStarsRefund
 );
 
 export default router;

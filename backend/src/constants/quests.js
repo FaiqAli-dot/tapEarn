@@ -1,3 +1,5 @@
+import { isFeatureEnabled } from '../config/featureFlags.js';
+
 export const QUEST_DEFS = [
   {
     id: 'quest_easy',
@@ -31,24 +33,33 @@ export const QUEST_DEFS = [
     description: 'Earn 2,500 YP today',
     ypReward: 750,
     xpReward: 75
-  },
-  {
-    id: 'quest_bonus',
-    difficulty: 'bonus',
-    isPrimary: false,
-    questType: 'REFERRAL_SUCCESS',
-    requiredAmount: 1,
-    title: 'Refer a Friend',
-    description: 'Get a successful referral today (optional)',
-    ypReward: 2500,
-    xpReward: 150
   }
 ];
 
+/** Legacy daily referral bonus — only emitted when milestones flag is off. */
+export const LEGACY_REFERRAL_DAILY_QUEST = {
+  id: 'quest_bonus',
+  difficulty: 'bonus',
+  isPrimary: false,
+  questType: 'REFERRAL_SUCCESS',
+  requiredAmount: 1,
+  title: 'Refer a Friend',
+  description: 'Get a successful referral today (optional)',
+  ypReward: 2500,
+  xpReward: 150
+};
+
 export const ALL_PRIMARY_BONUS = { ypReward: 1500, xpReward: 100 };
 
+export function activeQuestDefs() {
+  if (isFeatureEnabled('FEATURE_REFERRAL_MILESTONES')) {
+    return QUEST_DEFS;
+  }
+  return [...QUEST_DEFS, LEGACY_REFERRAL_DAILY_QUEST];
+}
+
 export function generateDailyQuests() {
-  return QUEST_DEFS.map((def) => ({
+  return activeQuestDefs().map((def) => ({
     id: def.id,
     title: def.title,
     description: def.description,
