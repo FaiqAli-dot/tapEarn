@@ -215,12 +215,18 @@ const AdminPanelPage: React.FC = () => {
   }
 
   const handleCancelBoss = async (id: string) => {
-    if (!window.confirm('Cancel this boss event? Players can no longer deal damage.')) return
+    if (
+      !window.confirm(
+        'Cancel this boss event? Players can no longer deal damage. Canceling forfeits unsettled milestone YP and top-contributor rewards.'
+      )
+    ) {
+      return
+    }
     setBusy(true)
     try {
       await apiService.adminCancelBossEvent(id)
       await refreshBossEvents()
-      showBanner('ok', 'Boss canceled')
+      showBanner('ok', 'Boss canceled — unsettled rewards forfeited')
     } catch (err: any) {
       showBanner('err', err?.message || 'Failed to cancel boss')
     } finally {
@@ -1082,7 +1088,8 @@ const AdminPanelPage: React.FC = () => {
                 <h2 className="font-yorza-body text-lg font-semibold">Boss Events</h2>
                 <p className="text-xs text-white/40 mt-1">
                   Cooperative HP events. Milestone YP is closed-loop (not cash/token). Overlapping
-                  SCHEDULED/ACTIVE windows are rejected (409).
+                  SCHEDULED/ACTIVE windows are rejected (409). Canceling a boss forfeits unsettled
+                  milestones and top-contributor rewards.
                 </p>
               </div>
               <div className="flex gap-2">
@@ -1228,6 +1235,12 @@ const AdminPanelPage: React.FC = () => {
                         {new Date(b.startsAt).toLocaleString()} →{' '}
                         {new Date(b.endsAt).toLocaleString()}
                       </p>
+                      {b.status === 'CANCELED' && (
+                        <p className="text-xs text-amber-300/90">
+                          Canceled — unsettled milestone YP and top-contributor rewards were
+                          forfeited.
+                        </p>
+                      )}
                     </div>
                     <div className="flex flex-wrap gap-2">
                       {(b.status === 'SCHEDULED' || b.status === 'ACTIVE') && (

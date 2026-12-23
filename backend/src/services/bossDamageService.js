@@ -154,38 +154,69 @@ export async function applyBossDamage(userId, tapPower, validatedTapCount, now =
 
   if (appliedDamage > 0) {
     // Upsert contribution with only the HP that was actually removed.
-    await BossContribution.findOneAndUpdate(
-      { bossEventId: damageable._id, userId: String(userId) },
-      {
-        $inc: { damage: appliedDamage, tapCount: taps },
-        $set: { lastTapAt: now, updatedAt: now },
-        $setOnInsert: {
-          milestoneRewardsGranted: [],
-          topRewardGranted: false,
-          createdAt: now
-        }
-      },
-      { upsert: true, new: true }
-    );
+    // Concurrent first taps from the same user can race on the unique
+    // { bossEventId, userId } index (E11000) after HP was already decremented —
+    // retry as a plain $inc so credited damage is never lost.
+    const contribFilter = { bossEventId: damageable._id, userId: String(userId) };
+    const contribInc = {
+      $inc: { damage: appliedDamage, tapCount: taps },
+      $set: { lastTapAt: now, updatedAt: now }
+    };
+    try {
+      await BossContribution.findOneAndUpdate(
+        contribFilter,
+        {
+          ...contribInc,
+          $setOnInsert: {
+            milestoneRewardsGranted: [],
+            topRewardGranted: false,
+            createdAt: now
+          }
+        },
+        { upsert: true, new: true }
+      );
+    } catch (err) {
+      if (err?.code !== 11000) throw err;
+      await BossContribution.findOneAndUpdate(contribFilter, contribInc, {
+        upsert: false,
+        new: true
+      });
+    }
   }
 
   after = await stampCrossedMilestones(damageable._id, now);
 
-  // Settle reached milestones / terminal rewards inline (idempotent).
-  // Avoids cross-test races from detached fire-and-forget work and keeps
-  // tap responses consistent with granted progress.
+  // Per-user milestone grants for already-reached percents (covers late qualifiers
+  // after a milestone's settledAt was stamped). Then bulk-settle when there is
+  // unsettled milestone bookkeeping or a terminal defeat.
   if (after) {
-    const needsSettle =
-      after.status === 'DEFEATED' ||
-      (after.milestones || []).some((m) => m.reachedAt && !m.settledAt);
-    if (needsSettle) {
-      try {
-        const { settleBossEvent } = await import('./bossSettlementService.js');
+    try {
+      const { grantMilestoneReward, settleBossEvent } = await import(
+        './bossSettlementService.js'
+      );
+      let contributionForGrants = await getContribution(damageable._id, userId);
+      if (contributionForGrants) {
+        for (const m of after.milestones || []) {
+          if (!m.reachedAt) continue;
+          const grant = await grantMilestoneReward(
+            after,
+            contributionForGrants,
+            m.percent,
+            now
+          );
+          if (grant?.contribution) contributionForGrants = grant.contribution;
+        }
+      }
+
+      const needsSettle =
+        after.status === 'DEFEATED' ||
+        (after.milestones || []).some((m) => m.reachedAt && !m.settledAt);
+      if (needsSettle) {
         await settleBossEvent(after._id, now);
         after = await BossEvent.findById(damageable._id);
-      } catch (err) {
-        console.error('Boss settlement after damage failed:', err?.message || err);
       }
+    } catch (err) {
+      console.error('Boss settlement after damage failed:', err?.message || err);
     }
   }
 

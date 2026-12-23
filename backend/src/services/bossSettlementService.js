@@ -224,6 +224,7 @@ async function claimBossForEndSettlement(boss, now = new Date()) {
 
 /**
  * Full settlement for one boss: milestones (always for reached) + top cosmetics when terminal.
+ * CANCELED bosses forfeit all unsettled milestone YP and top-contributor rewards.
  */
 export async function settleBossEvent(bossOrId, now = new Date()) {
   if (!bossEventsEnabled()) {
@@ -237,6 +238,15 @@ export async function settleBossEvent(bossOrId, now = new Date()) {
 
   if (!boss) {
     return { skipped: true, reason: 'not_found' };
+  }
+
+  if (boss.status === 'CANCELED') {
+    const err = new Error(
+      'Canceled bosses forfeit unsettled milestone YP and top-contributor rewards'
+    );
+    err.status = 409;
+    err.code = 'BOSS_CANCELED';
+    throw err;
   }
 
   // Always settle reached milestones (even while ACTIVE).
@@ -324,30 +334,45 @@ export async function settleDueBossEvents(now = new Date()) {
 
   await advanceBossLifecycles(now);
 
-  // ACTIVE bosses with any reached milestone are always re-checked so late
-  // qualifiers still receive idempotent milestone YP after settledAt is stamped.
+  // Only non-canceled bosses with unsettled work. Fully settled historical bosses
+  // (milestone settledAt + terminal settledAt stamped) are never re-selected.
   const due = await BossEvent.find({
+    status: { $in: ['ACTIVE', 'DEFEATED', 'ENDED'] },
     $or: [
       {
-        status: { $in: ['DEFEATED', 'ENDED'] },
-        settledAt: null
-      },
-      {
-        status: { $in: ['ACTIVE', 'DEFEATED', 'ENDED'] },
         milestones: {
           $elemMatch: {
             percent: { $in: BOSS_MILESTONE_PERCENTS },
-            reachedAt: { $ne: null }
+            reachedAt: { $ne: null },
+            settledAt: null
           }
         }
+      },
+      {
+        status: { $in: ['DEFEATED', 'ENDED'] },
+        settledAt: null
       }
     ]
   }).sort({ endsAt: 1 });
 
   const settled = [];
   for (const boss of due) {
-    const result = await settleBossEvent(boss, now);
-    settled.push({ bossEventId: String(boss._id), ...result });
+    // Defense in depth: never grant rewards to canceled bosses.
+    if (boss.status === 'CANCELED') continue;
+    try {
+      const result = await settleBossEvent(boss, now);
+      settled.push({ bossEventId: String(boss._id), ...result });
+    } catch (err) {
+      if (err?.status === 409 || err?.code === 'BOSS_CANCELED') {
+        settled.push({
+          bossEventId: String(boss._id),
+          skipped: true,
+          reason: 'canceled_forfeit'
+        });
+        continue;
+      }
+      throw err;
+    }
   }
 
   return { enabled: true, settled };

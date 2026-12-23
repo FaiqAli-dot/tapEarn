@@ -17,9 +17,14 @@ import {
   createBossEvent,
   bossEventsEnabled,
   getCurrentBossView,
-  getBossLeaderboard
+  getBossLeaderboard,
+  advanceBossLifecycles
 } from '../src/services/bossEventService.js';
-import { settleBossEvent } from '../src/services/bossSettlementService.js';
+import {
+  settleBossEvent,
+  settleDueBossEvents
+} from '../src/services/bossSettlementService.js';
+import { defaultMilestones } from '../src/constants/bossEvents.js';
 import { ensureCurrentSeason } from '../src/services/seasonService.js';
 import User from '../src/models/User.js';
 import BossEvent from '../src/models/BossEvent.js';
@@ -442,5 +447,285 @@ describe('actual damage capped to remaining HP', () => {
     const refreshed = await BossEvent.findById(boss._id);
     assert.equal(refreshed.remainingHp, 0);
     assert.equal(refreshed.status, 'DEFEATED');
+  });
+});
+
+describe('stuck lifecycle recovery', () => {
+  it('SCHEDULED past endsAt advances to ENDED', async () => {
+    const now = new Date();
+    const stuck = await BossEvent.create({
+      name: 'Missed Window',
+      maxHp: 500,
+      remainingHp: 500,
+      startsAt: new Date(now.getTime() - 3_600_000),
+      endsAt: new Date(now.getTime() - 60_000),
+      minContribution: 10,
+      milestones: defaultMilestones(),
+      status: 'SCHEDULED',
+      createdAt: now,
+      updatedAt: now
+    });
+
+    const result = await advanceBossLifecycles(now);
+    assert.ok(result.expiredScheduled >= 1);
+
+    const refreshed = await BossEvent.findById(stuck._id);
+    assert.equal(refreshed.status, 'ENDED');
+  });
+
+  it('ACTIVE at remainingHp===0 advances to DEFEATED and settles top rewards', async () => {
+    const now = new Date();
+    const stuck = await BossEvent.create({
+      name: 'Missed Defeat',
+      maxHp: 100,
+      remainingHp: 0,
+      startsAt: new Date(now.getTime() - 60_000),
+      endsAt: new Date(now.getTime() + 3_600_000),
+      minContribution: 10,
+      milestones: defaultMilestones({ 25: 10, 50: 20, 75: 30, 100: 40 }).map((m) => ({
+        ...m,
+        reachedAt: now
+      })),
+      status: 'ACTIVE',
+      defeatedAt: null,
+      createdAt: now,
+      updatedAt: now
+    });
+
+    await createUser('stuck-top', { energy: 100, tapPower: 1 });
+    await BossContribution.create({
+      bossEventId: stuck._id,
+      userId: 'stuck-top',
+      damage: 100,
+      tapCount: 100,
+      lastTapAt: now,
+      milestoneRewardsGranted: [],
+      topRewardGranted: false
+    });
+
+    const lifecycle = await advanceBossLifecycles(now);
+    assert.ok(lifecycle.defeated >= 1);
+
+    let refreshed = await BossEvent.findById(stuck._id);
+    assert.equal(refreshed.status, 'DEFEATED');
+    assert.ok(refreshed.defeatedAt);
+
+    await settleDueBossEvents(now);
+    refreshed = await BossEvent.findById(stuck._id);
+    assert.ok(refreshed.settledAt);
+
+    const contrib = await BossContribution.findOne({
+      bossEventId: stuck._id,
+      userId: 'stuck-top'
+    });
+    assert.equal(contrib.topRewardGranted, true);
+    assert.ok(contrib.rewardBadge);
+
+    const user = await User.findOne({ telegramId: 'stuck-top' });
+    assert.ok((user.earnedBadges || []).some((b) => String(b).startsWith('boss-')));
+  });
+});
+
+describe('bounded settlement + read-only GET current', () => {
+  it('does not re-select fully settled historical bosses', async () => {
+    const now = new Date();
+    const historical = await BossEvent.create({
+      name: 'Old Settled Boss',
+      maxHp: 100,
+      remainingHp: 0,
+      startsAt: new Date(now.getTime() - 7 * 86_400_000),
+      endsAt: new Date(now.getTime() - 6 * 86_400_000),
+      minContribution: 1,
+      milestones: defaultMilestones().map((m) => ({
+        ...m,
+        reachedAt: now,
+        settledAt: now
+      })),
+      status: 'DEFEATED',
+      defeatedAt: now,
+      settledAt: now,
+      settlementClaimedAt: now,
+      createdAt: now,
+      updatedAt: now
+    });
+
+    await createUser('hist-user');
+    await BossContribution.create({
+      bossEventId: historical._id,
+      userId: 'hist-user',
+      damage: 100,
+      tapCount: 100,
+      lastTapAt: now,
+      milestoneRewardsGranted: [25, 50, 75, 100],
+      topRewardGranted: true,
+      rewardBadge: 'boss-champion'
+    });
+
+    const beforeTx = await PointTransaction.countDocuments({});
+    const result = await settleDueBossEvents(now);
+    assert.equal(
+      result.settled.some((s) => String(s.bossEventId) === String(historical._id)),
+      false
+    );
+    assert.equal(await PointTransaction.countDocuments({}), beforeTx);
+  });
+
+  it('GET /api/boss/current does not run settlement writes', async () => {
+    const now = new Date();
+    const boss = await BossEvent.create({
+      name: 'Unsettled Terminal',
+      maxHp: 100,
+      remainingHp: 0,
+      startsAt: new Date(now.getTime() - 60_000),
+      endsAt: new Date(now.getTime() + 3_600_000),
+      minContribution: 1,
+      milestones: defaultMilestones({ 100: 50 }).map((m) => ({
+        ...m,
+        reachedAt: m.percent === 100 ? now : null,
+        settledAt: null
+      })),
+      status: 'DEFEATED',
+      defeatedAt: now,
+      settledAt: null,
+      createdAt: now,
+      updatedAt: now
+    });
+
+    await createUser('ro-viewer');
+    await createUser('ro-attacker');
+    await BossContribution.create({
+      bossEventId: boss._id,
+      userId: 'ro-attacker',
+      damage: 100,
+      tapCount: 100,
+      lastTapAt: now,
+      milestoneRewardsGranted: [],
+      topRewardGranted: false
+    });
+
+    const beforeTx = await PointTransaction.countDocuments({ type: 'BOSS_REWARD' });
+    const beforeSettledAt = (await BossEvent.findById(boss._id)).settledAt;
+
+    const res = await request(app).get('/api/boss/current').set(auth('ro-viewer'));
+    assert.equal(res.status, 200);
+    assert.ok(res.body.data.boss);
+
+    assert.equal(await PointTransaction.countDocuments({ type: 'BOSS_REWARD' }), beforeTx);
+    const after = await BossEvent.findById(boss._id);
+    assert.equal(after.settledAt?.getTime?.() ?? after.settledAt, beforeSettledAt?.getTime?.() ?? beforeSettledAt);
+    const contrib = await BossContribution.findOne({
+      bossEventId: boss._id,
+      userId: 'ro-attacker'
+    });
+    assert.equal(contrib.topRewardGranted, false);
+    assert.deepEqual(contrib.milestoneRewardsGranted || [], []);
+  });
+});
+
+describe('same-user concurrent first-tap upsert race', () => {
+  it('credits all applied HP and never drops boss from responses', async () => {
+    const boss = await makeActiveBoss({ maxHp: 1000, minContribution: 1 });
+    await createUser('race-user', { energy: 2000, maxEnergy: 2000, tapPower: 1 });
+
+    const results = await Promise.all(
+      Array.from({ length: 20 }, () => applyBossDamage('race-user', 1, 1))
+    );
+
+    for (const r of results) {
+      assert.ok(r.compact, 'boss compact must not be null');
+      assert.equal(r.compact.id, String(boss._id));
+    }
+
+    const totalApplied = results.reduce((s, r) => s + (r.appliedDamage || 0), 0);
+    const contrib = await BossContribution.findOne({
+      bossEventId: boss._id,
+      userId: 'race-user'
+    });
+    assert.ok(contrib);
+    assert.equal(contrib.damage, totalApplied);
+
+    const refreshed = await BossEvent.findById(boss._id);
+    assert.equal(refreshed.remainingHp, 1000 - totalApplied);
+    assert.ok(refreshed.remainingHp >= 0);
+  });
+});
+
+describe('canceled boss forfeit + maxHp validation', () => {
+  it('admin settle on CANCELED boss with reached unsettled milestone grants nothing (409)', async () => {
+    const panel = await AdminPanelUser.findOne({ username: PANEL_USER });
+    const now = new Date();
+    const boss = await BossEvent.create({
+      name: 'Canceled Midway',
+      maxHp: 400,
+      remainingHp: 200,
+      startsAt: new Date(now.getTime() - 60_000),
+      endsAt: new Date(now.getTime() + 3_600_000),
+      minContribution: 10,
+      milestones: defaultMilestones({ 25: 50, 50: 100, 75: 150, 100: 250 }).map((m) => ({
+        ...m,
+        reachedAt: m.percent === 25 ? now : null,
+        settledAt: null
+      })),
+      status: 'CANCELED',
+      canceledAt: now,
+      canceledBy: 'admin',
+      createdAt: now,
+      updatedAt: now
+    });
+
+    await createUser('cancel-user');
+    await BossContribution.create({
+      bossEventId: boss._id,
+      userId: 'cancel-user',
+      damage: 150,
+      tapCount: 150,
+      lastTapAt: now,
+      milestoneRewardsGranted: [],
+      topRewardGranted: false
+    });
+
+    const settle = await request(app)
+      .post(`/api/admin-panel/boss-events/${boss._id}/settle`)
+      .set(panelAuth(panel._id))
+      .send({});
+    assert.equal(settle.status, 409);
+    assert.match(String(settle.body.error || ''), /forfeit|cancel/i);
+
+    assert.equal(
+      await PointTransaction.countDocuments({ userId: 'cancel-user', type: 'BOSS_REWARD' }),
+      0
+    );
+    const contrib = await BossContribution.findOne({
+      bossEventId: boss._id,
+      userId: 'cancel-user'
+    });
+    assert.deepEqual(contrib.milestoneRewardsGranted || [], []);
+    assert.equal(contrib.topRewardGranted, false);
+
+    const due = await settleDueBossEvents(now);
+    assert.equal(
+      due.settled.some((s) => String(s.bossEventId) === String(boss._id) && !s.skipped),
+      false
+    );
+    assert.equal(
+      await PointTransaction.countDocuments({ userId: 'cancel-user', type: 'BOSS_REWARD' }),
+      0
+    );
+  });
+
+  it('rejects maxHp: 0.5 with 400', async () => {
+    const panel = await AdminPanelUser.findOne({ username: PANEL_USER });
+    const now = Date.now();
+    const res = await request(app)
+      .post('/api/admin-panel/boss-events')
+      .set(panelAuth(panel._id))
+      .send({
+        name: 'Fractional HP',
+        maxHp: 0.5,
+        startsAt: new Date(now + 60_000).toISOString(),
+        endsAt: new Date(now + 3_600_000).toISOString()
+      });
+    assert.equal(res.status, 400);
+    assert.match(String(res.body.error || ''), /maxHp/i);
   });
 });

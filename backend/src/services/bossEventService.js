@@ -60,13 +60,27 @@ export function liveRankOf(sorted, userId) {
 }
 
 /**
- * Activate SCHEDULED bosses whose window has opened; end ACTIVE bosses past endsAt.
+ * Activate / end / defeat stuck bosses.
  * Safe to call frequently (idempotent).
+ *
+ * Recovery paths:
+ * - SCHEDULED with endsAt <= now → ENDED (window fully missed while backend was down)
+ * - SCHEDULED with startsAt <= now < endsAt → ACTIVE
+ * - ACTIVE with remainingHp <= 0 → DEFEATED (missed defeat stamp)
+ * - ACTIVE with endsAt <= now && remainingHp > 0 → ENDED
  */
 export async function advanceBossLifecycles(now = new Date()) {
   if (!bossEventsEnabled()) {
-    return { enabled: false, activated: 0, ended: 0 };
+    return { enabled: false, activated: 0, ended: 0, defeated: 0, expiredScheduled: 0 };
   }
+
+  const expiredScheduled = await BossEvent.updateMany(
+    {
+      status: 'SCHEDULED',
+      endsAt: { $lte: now }
+    },
+    { $set: { status: 'ENDED', updatedAt: now } }
+  );
 
   const activated = await BossEvent.updateMany(
     {
@@ -75,6 +89,23 @@ export async function advanceBossLifecycles(now = new Date()) {
       endsAt: { $gt: now }
     },
     { $set: { status: 'ACTIVE', updatedAt: now } }
+  );
+
+  // Stamp defeatedAt when missing, then flip status (two steps keep filters simple).
+  await BossEvent.updateMany(
+    {
+      status: 'ACTIVE',
+      remainingHp: { $lte: 0 },
+      defeatedAt: null
+    },
+    { $set: { defeatedAt: now, updatedAt: now } }
+  );
+  const defeated = await BossEvent.updateMany(
+    {
+      status: 'ACTIVE',
+      remainingHp: { $lte: 0 }
+    },
+    { $set: { status: 'DEFEATED', updatedAt: now } }
   );
 
   const ended = await BossEvent.updateMany(
@@ -89,7 +120,9 @@ export async function advanceBossLifecycles(now = new Date()) {
   return {
     enabled: true,
     activated: activated.modifiedCount || 0,
-    ended: ended.modifiedCount || 0
+    ended: ended.modifiedCount || 0,
+    defeated: defeated.modifiedCount || 0,
+    expiredScheduled: expiredScheduled.modifiedCount || 0
   };
 }
 
@@ -174,8 +207,9 @@ export async function createBossEvent(payload, actorId = null) {
   if (!name) throw httpError('name is required', 400);
 
   const maxHp = Number(payload.maxHp);
-  if (!Number.isFinite(maxHp) || maxHp <= 0) {
-    throw httpError('maxHp must be a positive number', 400);
+  // Require an integer >= 1 (reject fractions like 0.5 before flooring to 0).
+  if (!Number.isFinite(maxHp) || maxHp < 1 || !Number.isInteger(maxHp)) {
+    throw httpError('maxHp must be an integer >= 1', 400);
   }
 
   const startsAt = new Date(payload.startsAt);
@@ -212,8 +246,8 @@ export async function createBossEvent(payload, actorId = null) {
   const boss = await BossEvent.create({
     name,
     description: String(payload.description || '').trim(),
-    maxHp: Math.floor(maxHp),
-    remainingHp: Math.floor(maxHp),
+    maxHp,
+    remainingHp: maxHp,
     startsAt,
     endsAt,
     minContribution,
@@ -310,16 +344,16 @@ export async function getContribution(bossEventId, userId) {
 }
 
 /**
- * Full GET /api/boss/current view. Read-only — never inserts a 0-damage contribution.
+ * Full GET /api/boss/current view. Read-only — never inserts a 0-damage contribution
+ * and does not run settlement (scheduler + tap path + admin/CLI settle cover that).
  */
 export async function getCurrentBossView(userId, now = new Date()) {
   if (!bossEventsEnabled()) {
     return { enabled: false, feature: 'FEATURE_BOSS_EVENTS', boss: null };
   }
 
-  // Lazy settlement for ended/defeated bosses that haven't finished rewarding yet.
-  const { settleDueBossEvents } = await import('./bossSettlementService.js');
-  await settleDueBossEvents(now);
+  // Lifecycle advance only (no reward writes).
+  await advanceBossLifecycles(now);
 
   const boss = await findCurrentBossEvent(now);
   if (!boss) {
