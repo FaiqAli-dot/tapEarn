@@ -1,8 +1,9 @@
 # YORZA Sponsor / Partner One-Pager
 
 **For:** Brands and Mini App partners evaluating compliant in-app or community placements with YORZA (`@YORZAEARNBOT`).  
-**Product:** Telegram Mini App — tapping, Weekly Leagues, Cooperative Boss Events, social/clan play.  
+**Product:** Telegram Mini App — tapping, Weekly Leagues, Cooperative Boss Events (Clans **only after [PR #29](https://github.com/FaiqAli-dot/tapEarn/pull/29) merges**).  
 **Currency of play:** YORZA Points (YP) — **closed-loop gameplay score only** (not cash, not a token, not redeemable outside the Mini App).  
+**Referral conversion basis (if partners ask):** Referral Stars shares apply **only on paid Stars membership conversions** — never guaranteed income, never a YP cash-out.  
 **Owner-only:** Signing sponsors, pricing packages, public launch pairing, Dubai licence / legal operator details.
 
 ---
@@ -25,10 +26,11 @@ All placements require a **real sponsor** and the disclosure in §3. Final inven
 | --- | --- | --- | --- |
 | **Try-a-Mini-App discovery** | In-app campaign card / quest row: try partner Mini App | Voluntary open / short session | Trackable campaign id; no forced installs disguised as “rewards for money” |
 | **Voluntary channel join** | Quest or campaign: join partner Telegram channel | Opt-in join | Must remain voluntary; no dark patterns; disclose sponsor |
-| **Branded community event** | Named weekend boss skin, league week title, or clan quest theme (“Sponsored by [Partner]”) | Play as usual | Cosmetics / closed-loop YP only — never “cash prizes” framed as YP |
+| **Branded community event** | Named weekend boss skin or league week title (“Sponsored by [Partner]”) | Play as usual | Cosmetics / closed-loop YP only — never “cash prizes” framed as YP |
+| **Branded Clan quest theme** | Clan quest / season title with sponsor | Play as usual | **GATED — only after PR #29 merges** |
 | **Channel co-post** | Official YORZA channel post with partner CTA | Tap through to partner | Owner approves publish; disclosure required |
 
-Optional membership (100 Telegram Stars / 30 days) is a **YORZA / Telegram Stars** product perk path — not sold as a partner security or investment.
+Optional membership (100 Telegram Stars / 30 days) is a **YORZA / Telegram Stars** product perk path — not sold as a partner security or investment. Auto-renew is **off by default** (`FEATURE_STARS_AUTO_RENEW=false`) unless the owner enables it later.
 
 ---
 
@@ -69,6 +71,7 @@ YORZA will **not** sell or run:
 5. **Non-disclosed native ads** (no “Sponsored by” when the placement is paid)
 6. **Spam bot DMs / broadcast blasts** to users who did not opt into the channel or chat
 7. **Under-18 targeting** for any Stars-paid or adult-skewed offer (membership is 18+ per product terms)
+8. **Clan-branded inventory before PR #29 merges**
 
 Partners must also comply with **Telegram terms** and their own platform policies. Conflict → YORZA pauses the campaign.
 
@@ -79,8 +82,9 @@ Partners must also comply with **Telegram terms** and their own platform policie
 Partners sometimes ask how invites work. Keep this separate from sponsorship:
 
 - YORZA referrals are **one-level only**, subject to program terms.
+- **Conversion basis:** Referral Stars shares apply **only on paid Stars membership conversions** — **never guaranteed income**, **never a YP cash-out**.
 - On an invitee’s **first** 100-Star membership month, a qualified inviter with a verified TON wallet at payment time may be owed **50% of Stars charged** (50 Stars on a 100-Star month), paid later in TON after Fragment clearance; **renewals: 0%** to the inviter.
-- Active invitees also unlock **closed-loop YP milestones** for the inviter (YP only).
+- Active invitees also unlock **closed-loop YP milestones** for the inviter (YP only — not cash).
 - Sponsorship fees are a **separate commercial invoice** — not paid in YP, not an airdrop, not a token allocation.
 
 If the owner later adopts Telegram’s native Stars affiliate program, partner decks should be updated so Telegram-native mechanics are not confused with YORZA’s first-month share path. **Owner-only** to adopt and announce.
@@ -92,8 +96,9 @@ If the owner later adopts Telegram’s native Stars affiliate program, partner d
 - Live Telegram bot: `@YORZAEARNBOT`
 - Weekly Leagues with promotion / relegation (Monday 00:00 UTC)
 - Cooperative Boss Events (shared HP, milestone YP, top cosmetics)
-- Optional Stars membership for in-app perks (Telegram checkout)
+- Optional Stars membership for in-app perks (Telegram checkout; auto-renew off by default)
 - Clear Legal copy: YP closed-loop; no airdrop / token-sale positioning in product terms
+- Clans: cite only after PR #29 merges
 
 ---
 
