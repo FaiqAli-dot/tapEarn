@@ -155,13 +155,25 @@ Requires admin panel access.
 
 ## 10. Go / No-Go gates
 
-### A. Flip `FEATURE_STARS_AUTO_RENEW=true`?
+### A. Soft-launch operational gates (required before expanding the friend cohort)
 
-Do **not** enable until every box below is checked:
+| Gate | Pass? | Notes |
+| --- | --- | --- |
+| **Stars returned to payer** on approved refund (Telegram balance / receipt shows Stars back; not only server clamp) | ☐ | §3 |
+| **Duplicate checkout protection** — second invoice/confirm for the same charge does not double-grant membership or referral share | ☐ | Retry / double-tap pay |
+| **Single-poller attestation** — only one host/service polls this bot token; local laptops and extra Render services confirmed off | ☐ | Operator sign-off |
+| **Live backup → restore drill** — encrypted off-box backup verified by remote checksum; restore into `${DB_NAME}_restore_test` with **backup/restore** DB user succeeded | ☐ | See `DEPLOYMENT.md` |
+| **Rollback drill** — API rolled back to recorded SHA *or* dry-run documented; `gh-pages` pre-deploy SHA recorded and restore path understood (`workflow_dispatch` cannot target arbitrary old SHAs alone) | ☐ | |
+
+**Decision (ops):** ☐ GO soft-launch ☐ NO-GO fix blockers first
+
+### B. Flip `FEATURE_STARS_AUTO_RENEW=true`?
+
+Do **not** enable until every box below is checked (preflight hard-fails this flag unless `ALLOW_STARS_AUTO_RENEW=1`):
 
 | Gate | Pass? |
 | --- | --- |
-| Manual 100-Star checkout + refund clamp verified (§3) | ☐ |
+| Manual 100-Star checkout + refund clamp + **Stars actually returned** (§3 / §10.A) | ☐ |
 | On-device **renewal** path tested with a short test period *or* documented BotFather/Telegram recurring invoice dry-run signed off by owner | ☐ |
 | Testers understand recurring Stars billing; support path `/paysupport` works | ☐ |
 | Rollback plan: set flag back to `false` + restart API | ☐ |
@@ -169,7 +181,7 @@ Do **not** enable until every box below is checked:
 
 **Decision:** ☐ GO enable ☐ NO-GO keep `false`
 
-### B. Owner-only legal / licence checklist
+### C. Owner-only legal / licence checklist
 
 | Item | Owner done? |
 | --- | --- |
@@ -179,7 +191,7 @@ Do **not** enable until every box below is checked:
 | `PUBLIC_TON_TREASURY_ADDRESS` set or consciously left empty with UI placeholder OK | ☐ |
 | Public launch announcement **withheld** until soft-launch issues closed | ☐ |
 
-### C. Soft-launch overall
+### D. Soft-launch overall
 
 | Result | Mark |
 | --- | --- |

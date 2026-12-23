@@ -15,9 +15,9 @@ Cross-check env keys with [`backend/env.example`](../backend/env.example) and de
 | Layer | Host | Notes |
 | --- | --- | --- |
 | Mini App | GitHub Pages `https://faiqali-dot.github.io/tapEarn/` | Built via `.github/workflows/deploy-github-pages.yml`; `VITE_API_BASE_URL=https://yorza.onrender.com/api` today |
-| API + bot polling | Node process (`backend`: `npm start` → `node src/index.js`) | Long-polls Telegram when `NODE_ENV=production` (unless `TELEGRAM_BOT_POLLING=false`) |
-| MongoDB | Atlas M10 / Flex **or** self-hosted | Required in production (`USE_MEMORY_MONGO` refused) |
-| Health | `GET /health` | Returns `{ status: 'ok', … }` — see [`backend/src/app.js`](../backend/src/app.js) |
+| API + bot polling | Node process (`backend`: `npm start` → `node src/index.js`) | Long-polls Telegram when `NODE_ENV=production` (unless `TELEGRAM_BOT_POLLING=false` — **forbidden** for soft-launch) |
+| MongoDB | Atlas **M10** (recommended) **or** self-hosted | Required in production (`USE_MEMORY_MONGO` refused). **Flex** is OK only with clear backup limits (see tiers) |
+| Health | `GET /health` | Returns `{ status: 'ok', auth: { botTokenConfigured, devAuthEnabled } }` |
 
 Boot **fails** in production if any of these are true ([`productionGuardrails.js`](../backend/src/config/productionGuardrails.js)):
 
@@ -26,19 +26,65 @@ Boot **fails** in production if any of these are true ([`productionGuardrails.js
 - `USE_MEMORY_MONGO=true`
 - `TON_CHAIN_MOCK=true`
 
+`scripts/deploy/preflight.sh` additionally requires `NODE_ENV=production`, a real `TELEGRAM_BOT_TOKEN`, https non-localhost `FRONTEND_URL`, non-localhost `MONGODB_URI`, and hard-fails other soft-launch-unsafe settings.
+
+### CORS note (`FRONTEND_URL`)
+
+[`backend/src/app.js`](../backend/src/app.js) builds the CORS allowlist from:
+
+1. Built-in defaults: `http://localhost:3000`, `http://127.0.0.1:3000`, `https://faiqali-dot.github.io`
+2. Optional `CORS_ORIGINS` (comma-separated)
+3. The **origin** derived from `FRONTEND_URL`
+
+**Implication:** even in production, `localhost` origins are allowed by default unless you change app code (out of scope here) or stop using browsers against prod from localhost. Set `FRONTEND_URL` to the real https Mini App URL so its origin is also allowed. Treat open localhost CORS as an accepted soft-launch risk; tightening it needs an app-code change (**request to other agents** if required).
+
 ---
 
 ## Owner-only decisions (do not automate)
 
-Flag these explicitly; the deploy operator cannot complete soft-launch alone:
+1. **Hosting billing** — VPS **or** Render (always-on compute). Dedicated outbound IPs on Render need **Pro+ workspace + paid IP set** (see costs below).
+2. **MongoDB Atlas** org / project billing, Network Access, backup tier (M10+ for Continuous Backup / private endpoints).
+3. **BotFather** — rotate `@YORZAEARNBOT` token; set Mini App URL; register bot commands.
+4. **Legal operator & jurisdiction** — Dubai trade licence / terms operator name; `/terms` + `/privacy` (**owner legal review**).
+5. **`FEATURE_STARS_AUTO_RENEW=true`** — only after on-device renewal Go/No-Go (preflight hard-fails unless `ALLOW_STARS_AUTO_RENEW=1`).
+6. **`PUBLIC_TON_TREASURY_ADDRESS`** — official mainnet treasury (optional until set).
+7. **Public launch announcement** — soft-launch friends first.
 
-1. **Hosting billing** — VPS provider account **or** paid Render Web Service (avoid free-tier sleep).
-2. **MongoDB Atlas** org / project billing, IP allowlist, backup retention.
-3. **BotFather** — create/rotate `@YORZAEARNBOT` token; set Mini App URL; register bot commands.
-4. **Legal operator & jurisdiction** — Dubai trade licence / terms operator name; publish accurate `/terms` and `/privacy` content (**owner legal review**).
-5. **`FEATURE_STARS_AUTO_RENEW=true`** — only after on-device renewal QA passes (see soft-launch Go/No-Go).
-6. **`PUBLIC_TON_TREASURY_ADDRESS`** — official mainnet treasury for affiliate-trust UI (optional until set).
-7. **Public launch announcement** — soft-launch friends first; no broad promo until checklist is green.
+---
+
+## Realistic hosting tiers & monthly cost (order-of-magnitude)
+
+Prices move; confirm on vendor dashboards before committing. Figures are **USD / month**, soft-launch scale.
+
+### Option A — Small VPS (typical)
+
+| Item | Typical cost | Notes |
+| --- | --- | --- |
+| 2 vCPU / 4 GB VPS | ~$20–40 | Hetzner/DO/Linode-class |
+| Domain + DNS | ~$0–15/yr | |
+| Let’s Encrypt via Caddy/Nginx | $0 | |
+| **Subtotal compute** | **~$20–40** | Plus Atlas below |
+
+### Option B — Render
+
+| Item | Typical cost | Notes |
+| --- | --- | --- |
+| Web Service (Starter, always-on) | ~$7+ | Stops free-tier sleep; **not** enough alone for dedicated outbound IPs |
+| **Workspace Pro** (required for Dedicated IPs) | **$25 / mo** + compute | Hobby cannot buy Dedicated IPs |
+| **Dedicated outbound IP set** | **~$100 / mo** | 3 static IPv4 in one region; allowlist these in Atlas. **Starter instance alone cannot enable them.** |
+| Soft-launch Render+Atlas allowlist path | **~$132+** | Pro workspace ($25) + IP set ($100) + Starter compute (~$7) — before Atlas |
+
+Without Dedicated IPs, Render egress uses **shared regional CIDR ranges** that change and are a poor Atlas allowlist. Prefer Dedicated IPs, Atlas private networking, or a VPS with a stable egress IP.
+
+### MongoDB Atlas
+
+| Tier | Soft-launch fit | Continuous Backup | Private Endpoint | Typical cost |
+| --- | --- | --- | --- | --- |
+| **Flex** | Dev / tiny traffic only | **No** | **No** | Low / usage-based — **do not** rely on Flex for prod backup/DR |
+| **M10** (recommended soft-launch) | Yes | **Yes** (Cloud/Continuous Backup) | Available (region-dependent; owner networking) | Often ~$60+ depending on region/provider |
+| Self-hosted on VPS | Possible | Your `mongodump` + off-box | N/A (private bind) | Included in VPS; ops burden higher |
+
+**Owner pick:** prefer **Atlas M10 + VPS** *or* **Atlas M10 + Render Pro + Dedicated IPs** for allowlisted production. Flex is not a substitute when you need Continuous Backup or private endpoints.
 
 ---
 
@@ -46,42 +92,59 @@ Flag these explicitly; the deploy operator cannot complete soft-launch alone:
 
 Target: Ubuntu 22.04/24.04 LTS, single API+bot process, reverse proxy with automatic HTTPS.
 
-### 1. Baseline OS
+### 1. Baseline OS (as root / sudoer — not inside the app user shell)
 
 ```bash
 sudo apt update && sudo apt upgrade -y
-sudo apt install -y curl ufw fail2ban unattended-upgrades
+sudo apt install -y curl git ufw fail2ban unattended-upgrades debian-keyring debian-archive-keyring apt-transport-https
+
+# Enable fail2ban + unattended security upgrades
+sudo systemctl enable --now fail2ban
+sudo dpkg-reconfigure -f noninteractive unattended-upgrades
+
 # Node.js 20 LTS (matches CI)
 curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
 sudo apt install -y nodejs
 node -v   # v20.x
+
+# Caddy (official apt repo) — automatic HTTPS
+curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' \
+  | sudo gpg --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
+curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' \
+  | sudo tee /etc/apt/sources.list.d/caddy-stable.list
+sudo apt update
+sudo apt install -y caddy
 ```
 
 ### 2. App user + checkout
 
+Run **privileged** steps first, then drop to the app user (do **not** run `sudo …` after `sudo -u yorza -i` — that session is already `yorza`).
+
 ```bash
-sudo useradd -m -s /bin/bash yorza
-sudo mkdir -p /opt/yorza
+# --- as your sudoer ---
+sudo useradd -m -s /bin/bash yorza || true
+sudo mkdir -p /opt/yorza /etc/yorza /var/backups/yorza
 sudo chown yorza:yorza /opt/yorza
+
+sudo install -m 600 -o root -g root /dev/null /etc/yorza/backend.env
+sudo $EDITOR /etc/yorza/backend.env
+# Fill from the Env Checklist — placeholders only in docs. Never commit this file.
+
+# --- as yorza (no sudo inside this block) ---
 sudo -u yorza -i
 cd /opt/yorza
 git clone https://github.com/FaiqAli-dot/tapEarn.git app
 cd app/backend
 npm ci --omit=dev
-```
-
-Put secrets in `/etc/yorza/backend.env` (root-owned `0600`), **not** in the repo:
-
-```bash
-sudo mkdir -p /etc/yorza
-sudo install -m 600 /dev/null /etc/yorza/backend.env
-sudo $EDITOR /etc/yorza/backend.env
-# Fill from the Env Checklist below — placeholders only in docs.
+exit
+# --- back to sudoer ---
 ```
 
 ### 3. Process manager — systemd only
 
-Use a single systemd unit. Do **not** use PM2 for YORZA production: sourcing root-owned env into an interactive shell, global `npm i -g`, and mixed-user `pm2 startup` paths are easy to misconfigure (env leakage, reboot gaps, accidental second poller). systemd loads secrets via `EnvironmentFile` as the service user with no shell `source`.
+Use a single systemd unit. Do **not** use PM2. systemd loads secrets via `EnvironmentFile` (read as root, then drop to `User=yorza`) — **do not** `source` the root `0600` env file in an interactive shell for day-to-day ops.
+
+Preflight is wired as `ExecStartPre` so the unit refuses to start on unsafe env. The service inherits env from `EnvironmentFile`; operators should **not** need to manually `source /etc/yorza/backend.env`.
 
 Unit `/etc/systemd/system/yorza-api.service`:
 
@@ -89,17 +152,18 @@ Unit `/etc/systemd/system/yorza-api.service`:
 [Unit]
 Description=YORZA API + Telegram bot
 After=network.target
-# Optional: run preflight before start (requires env already in EnvironmentFile)
-# ExecStartPre=/opt/yorza/app/scripts/deploy/preflight.sh
 
 [Service]
 Type=simple
 User=yorza
 Group=yorza
 WorkingDirectory=/opt/yorza/app/backend
-# Root-owned 0600 file; systemd injects vars into the process without a shell.
 EnvironmentFile=/etc/yorza/backend.env
 Environment=NODE_ENV=production
+# Preflight sees the same EnvironmentFile vars via the unit environment.
+ExecStartPre=/opt/yorza/app/scripts/deploy/preflight.sh
+# Wallet check talks to Mongo; keep it on. For emergencies only:
+# Environment=SKIP_WALLET_CHECK=1
 ExecStart=/usr/bin/node src/index.js
 Restart=on-failure
 RestartSec=5
@@ -112,21 +176,32 @@ WantedBy=multi-user.target
 ```
 
 ```bash
-# Ensure the service user can read the env file (root:yorza 0640) or keep root:root 0600
-# and rely on systemd (it reads EnvironmentFile as root before dropping to User=).
+# as sudoer
 sudo chown root:root /etc/yorza/backend.env
 sudo chmod 600 /etc/yorza/backend.env
-
 sudo systemctl daemon-reload
 sudo systemctl enable --now yorza-api
 sudo systemctl status yorza-api
 journalctl -u yorza-api -f
 ```
 
-Reboot restore: `systemctl enable` is enough — no separate process manager dump/save step.
-### 4. Reverse proxy + automatic HTTPS
+Manual preflight (same env the unit would see) without sourcing secrets into your login shell:
 
-**Caddy** (automatic Let’s Encrypt) — `/etc/caddy/Caddyfile`:
+```bash
+sudo systemctl set-environment SKIP_HEALTH=1   # optional
+sudo -E systemctl start yorza-api              # ExecStartPre runs preflight
+# or one-shot:
+sudo systemd-run --uid=yorza --property=EnvironmentFile=/etc/yorza/backend.env \
+  --property=Environment=NODE_ENV=production \
+  --working-directory=/opt/yorza/app \
+  /opt/yorza/app/scripts/deploy/preflight.sh
+```
+
+Reboot restore: `systemctl enable` is enough.
+
+### 4. Reverse proxy + automatic HTTPS (Caddy)
+
+`/etc/caddy/Caddyfile`:
 
 ```caddy
 api.example.com {
@@ -135,31 +210,21 @@ api.example.com {
 }
 ```
 
-Or **Nginx** + certbot:
-
-```nginx
-server {
-  listen 80;
-  server_name api.example.com;
-  location / {
-    proxy_pass http://127.0.0.1:3001;
-    proxy_http_version 1.1;
-    proxy_set_header Host $host;
-    proxy_set_header X-Real-IP $remote_addr;
-    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-    proxy_set_header X-Forwarded-Proto $scheme;
-  }
-}
+```bash
+sudo systemctl enable --now caddy
+sudo systemctl reload caddy
 ```
+
+**Nginx + certbot alternative** (if you prefer not to use Caddy):
 
 ```bash
 sudo apt install -y nginx certbot python3-certbot-nginx
+# … site config proxy_pass http://127.0.0.1:3001 …
 sudo certbot --nginx -d api.example.com
 ```
 
-Point DNS `A`/`AAAA` for `api.example.com` at the VPS before requesting certs.
-
-If the API hostname changes from `yorza.onrender.com`, rebuild Pages with the new `VITE_API_BASE_URL` (see Deploy Steps).
+Point DNS `A`/`AAAA` for `api.example.com` at the VPS before requesting certs.  
+If the API hostname changes from `yorza.onrender.com`, rebuild Pages with the new `VITE_API_BASE_URL`.
 
 ### 5. Firewall
 
@@ -176,9 +241,7 @@ sudo ufw status
 
 ### 6. Log rotation
 
-App file logs use `LOG_FILE_PATH` (default `./logs/app.log` from env.example). Prefer journald for the process; rotate file logs with logrotate:
-
-`/etc/logrotate.d/yorza`:
+App file logs use `LOG_FILE_PATH` (default `./logs/app.log`). Prefer journald; rotate file logs with logrotate `/etc/logrotate.d/yorza`:
 
 ```
 /opt/yorza/app/backend/logs/*.log {
@@ -192,14 +255,14 @@ App file logs use `LOG_FILE_PATH` (default `./logs/app.log` from env.example). P
 ```
 
 ```bash
-# Live process logs
 journalctl -u yorza-api -n 200 --no-pager
 ```
+
 ### 7. VPS capacity notes
 
 - **2 vCPU / 4 GB** is enough for soft-launch (5–10 friends) + Atlas-hosted Mongo.
-- Keep **one** Node process for bot polling (Telegram allows one getUpdates consumer per token).
-- Season rollover + boss settlement schedulers run **inside** the same process (`index.js`); no separate worker required for soft-launch.
+- Keep **one** Node process for bot polling.
+- Season rollover + boss settlement schedulers run **inside** the same process.
 
 ---
 
@@ -217,210 +280,286 @@ Current README points API traffic at `https://yorza.onrender.com`. Soft-launch n
 | Start command | `npm start` (runs `node src/index.js`) |
 | Health check path | `/health` |
 | Instance | **Paid** Web Service (Starter or higher) — free tier sleeps and drops bot polling |
+| Workspace (if Atlas IP allowlist needed) | **Pro or higher** + **Dedicated IP set (~$100/mo)** |
 | Env | Paste from Env Checklist via Render Dashboard → Environment (secret values never in git) |
 
 ### Persistent worker / polling considerations
 
-- Bot polling starts automatically when `NODE_ENV=production` and `TELEGRAM_BOT_POLLING` is not `false`.
-- **Do not** run a second Render service (or local machine) with the same `TELEGRAM_BOT_TOKEN` and polling enabled — updates will fight.
-- Season rollover (`FEATURE_WEEKLY_LEAGUES`) and boss settlement (`FEATURE_BOSS_EVENTS`) schedulers start in-process; a separate Background Worker is optional only if you later split work.
-- Manual one-shots (ops):  
-  - `npm run season-rollover --prefix backend`  
-  - `npm run boss-settle --prefix backend`  
-  (require `MONGODB_URI` in the shell env; use Render Shell carefully).
+- Bot polling starts when `NODE_ENV=production` and `TELEGRAM_BOT_POLLING` is not `false`. Soft-launch: leave polling **on**; preflight hard-fails `TELEGRAM_BOT_POLLING=false`.
+- **Do not** run a second Render service (or local machine) with the same `TELEGRAM_BOT_TOKEN` and polling enabled.
+- Season / boss schedulers start in-process.
+- Manual one-shots: use Render Shell with env already injected by the platform (do not paste URIs into shell history). Prefer Dashboard “Environment” + one-off jobs over `export MONGODB_URI=…` on the command line.
 
 ### Sleep avoidance
 
-- Confirm the service is on a **paid** plan with “always on”.
-- After deploy, poll `/health` for several minutes and confirm Telegram `/start` still responds (sleep = silent bot death).
+- Confirm paid always-on. Poll `/health` for several minutes and confirm Telegram `/start` still responds.
 
 ### Custom domain (optional)
 
-Attach a custom domain in Render and update `FRONTEND_URL` CORS expectations + Pages `VITE_API_BASE_URL` if the public API host changes.
+Attach a custom domain in Render and update `FRONTEND_URL` (CORS + bot links) + Pages `VITE_API_BASE_URL` if the public API host changes.
 
 ---
 
-## MongoDB (Atlas M10 / Flex or self-hosted)
+## MongoDB (Atlas M10 recommended, or self-hosted)
 
-### Connection string security
+### Connection string security & DB identities
 
-- Store `MONGODB_URI` only in the host secret store (`/etc/yorza/backend.env` or Render Environment).
-- Prefer `mongodb+srv://…` with a **dedicated** app user (least privilege: readWrite on the app DB only).
-- Enable TLS (Atlas default). Rotate the DB user password as part of secret rotation.
-- Never log the full URI (startup was hardened to avoid printing it).
+- Store URIs only in the host secret store (`/etc/yorza/*.conf` or Render Environment).
+- Prefer `mongodb+srv://…` with **two** dedicated users:
+
+| Identity | Privileges | Used by |
+| --- | --- | --- |
+| **App user** | `readWrite` on the **app DB only** | API process (`MONGODB_URI`) |
+| **Backup/restore user** | Privileges to dump the app DB **and** create/drop a scratch restore DB (e.g. `restoreAnyDatabase` / `backup`+`restore` roles, or `readWrite` on app DB **plus** `readWrite` on `${DB_NAME}_restore_test`) | `mongodump` / `mongorestore` only |
+
+The soft-launch **app** user must **not** be the only credential used for restore drills — a `readWrite`-only app user **cannot** create `*_restore_test` on many Atlas setups.
+
+- Enable TLS (Atlas default). Rotate passwords as part of secret rotation.
+- Never log the full URI; never put it on process argv (`ps` / shell history).
 
 ### IP allowlist (VPS vs Render)
 
-**VPS:** Atlas → Network Access → allow **only** that server’s stable egress IPv4/IPv6. Deny public Mongo ports on the VPS firewall.
+**VPS:** Atlas → Network Access → allow **only** that server’s stable egress IPv4/IPv6.
 
-**Render + Atlas — do not assume regional outbound IPs are allowlistable:**
+**Render + Atlas:**
 
-| Approach | When to use | Notes |
+| Approach | When | Notes |
 | --- | --- | --- |
-| **Render Static Outbound IPs** | Paid Render service with **Static Outbound IPs** enabled | Copy the exact IP list from the Render Dashboard (service → Networking / Static Outbound IPs). Add **those** addresses to Atlas Network Access. Without this feature, Render egress is **not** a fixed allowlist you can safely pin. |
-| **Atlas Private Endpoint / VPC peering** | Preferred for longer-term prod | Keeps Mongo off the public internet; **owner** sets up cloud networking/billing. |
-| **`0.0.0.0/0` on Atlas** | Not for soft-launch or production | Opens the cluster to the whole internet. Only as a short **owner-approved** break-glass with a dedicated DB user, strong password, TLS, and immediate removal after — never as standing policy. |
+| **Dedicated outbound IPs** | Pro+ workspace + paid IP set (~$100/mo) | Copy the **exact** three IPs from Render → Networking → Dedicated IPs into Atlas Network Access. Shared regional CIDRs are not a substitute. |
+| **Atlas Private Endpoint** | M10+ (not Flex) | Preferred longer-term; **owner** networking/billing. |
+| **`0.0.0.0/0`** | Break-glass only | Owner-approved, short-lived, strong DB auth, remove immediately. |
 
-Misleading patterns to avoid:
+Misleading: “allow all Render IPs for the region,” or pinning one `curl ifconfig.me` address from a dynamic Starter service.
 
-- “Allow all Render IPs for the region” — those ranges change and are not a substitute for Static Outbound IPs or private networking.
-- Pinning a single guessed Render IP from one `curl ifconfig.me` run on a free/dynamic service — it will rotate and break deploys or tempt `0.0.0.0/0`.
-
-**Self-hosted Mongo:** bind to a private interface; firewall deny public `27017`; prefer SSH tunnel or private VPC only.
+**Self-hosted Mongo:** private bind; firewall deny public `27017`.
 
 ### Automated backups
 
-- **Atlas:** enable Continuous Backup / Cloud Backup for M10+; set retention ≥ 7 days for soft-launch; test restore into a **scratch** cluster monthly.
-- **Self-hosted / extra off-box copy:** nightly `mongodump` to encrypted object storage + weekly restore drill. **Never delete a local backup until the off-box copy’s integrity is verified.**
+- **Atlas M10+:** enable Continuous / Cloud Backup; retention ≥ 7 days; monthly restore into a **scratch** cluster.
+- **Atlas Flex:** **no** Continuous Backup and **no** private endpoints — schedule encrypted off-box `mongodump` yourself or upgrade.
+- **Never delete** a local backup until the **remote** object’s integrity is verified (path-independent checksum).
 
-### Backup procedure (`mongodump`) — paper-tested commands
+### Backup procedure (`mongodump`) — paper-tested
 
-**Security rule:** do **not** pass the connection string on the process command line (`mongodump --uri='…'` appears in `ps` and shell history). Put the URI in a **root-owned `0600` config file** and pass `--config`. Never `echo` / `printf` the URI into chat logs.
+**Rules:**
 
-Create once (owner; values never committed):
-
-```bash
-# /etc/yorza/mongodump.conf — YAML/compatible tools config with a single uri line.
-# Example contents (store the real URI only on the host):
-#   uri: mongodb+srv://APP_USER:REDACTED@cluster/tapearn
-sudo install -m 600 /dev/null /etc/yorza/mongodump.conf
-sudo $EDITOR /etc/yorza/mongodump.conf
-```
-
-Dump + archive + **verify before delete**:
+1. Credentials only in root-owned `0600` **config files** (`mongodump --config`), never `--uri=…` on argv.
+2. Work in `mktemp -d` mode `0700`; archives mode `0600`.
+3. Encrypt archives (`age`, `gpg`, or OpenSSL symmetric) with a key from a protected file — do not leave plaintext dumps world-readable.
+4. Upload encrypted archive + a **basename-only** checksum; verify the **remote** object before deleting local data.
+5. Parameterize `DB_NAME` (do not hardcode `tapearn`).
+6. Use the **backup/restore** DB identity, not the app `readWrite` user, for dump/restore drills.
 
 ```bash
-export BACKUP_DIR="/var/backups/yorza/$(date -u +%Y%m%dT%H%M%SZ)"
-mkdir -p "$BACKUP_DIR"
+# --- as sudoer; values never committed ---
+# /etc/yorza/mongodump.conf        → uri: <backup-user URI>   (0600)
+# /etc/yorza/backup.env            → DB_NAME=your_db_name
+#                                    BACKUP_AGE_RECIPIENT=…  or BACKUP_OPENSSL_KEY_FILE=/etc/yorza/backup.key
+# /etc/yorza/backup.key            → symmetric key material   (0600)  [if using openssl]
 
-# Credentials stay in the config file — not on argv.
-mongodump --config /etc/yorza/mongodump.conf --out="$BACKUP_DIR"
+set -euo pipefail
+set -a
+# shellcheck disable=SC1091
+source /etc/yorza/backup.env
+set +a
 
-ARCHIVE="${BACKUP_DIR}.tar.gz"
-tar -C "$(dirname "$BACKUP_DIR")" -czf "$ARCHIVE" "$(basename "$BACKUP_DIR")"
-sha256sum "$ARCHIVE" | tee "${ARCHIVE}.sha256"
+WORKDIR="$(mktemp -d /var/backups/yorza/yorza-backup.XXXXXX)"
+chmod 700 "$WORKDIR"
+DUMP_DIR="${WORKDIR}/dump"
+mkdir -m 700 "$DUMP_DIR"
+STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
+ARCHIVE_BASENAME="yorza-${DB_NAME}-${STAMP}.tar.gz.age"   # or .tar.gz.enc
+ARCHIVE="${WORKDIR}/${ARCHIVE_BASENAME}"
+SUM_FILE="${WORKDIR}/${ARCHIVE_BASENAME}.sha256"
 
-# Upload archive + checksum to off-box storage (example: S3-compatible).
-# Replace with your owner-approved tool; do not embed credentials on argv.
+# Dump (credentials in config — not argv)
+mongodump --config /etc/yorza/mongodump.conf --db="$DB_NAME" --out="$DUMP_DIR"
+
+# Pack then encrypt (example: age; swap for gpg/openssl as preferred)
+tar -C "$DUMP_DIR" -czf - "$DB_NAME" \
+  | age -r "$BACKUP_AGE_RECIPIENT" -o "$ARCHIVE"
+chmod 600 "$ARCHIVE"
+
+# Checksum of the encrypted object by basename (path-independent)
+(
+  cd "$WORKDIR"
+  sha256sum "$ARCHIVE_BASENAME" > "${ARCHIVE_BASENAME}.sha256"
+  chmod 600 "${ARCHIVE_BASENAME}.sha256"
+)
+
+# Upload BOTH files to off-box storage (tooling is owner-chosen; no creds on argv)
 #   rclone copy "$ARCHIVE" remote:yorza-backups/
-#   rclone copy "${ARCHIVE}.sha256" remote:yorza-backups/
+#   rclone copy "$SUM_FILE" remote:yorza-backups/
 
-# --- Integrity gate (REQUIRED before deleting local copies) ---
-# 1) Re-download or compare remote checksum to local .sha256
-# 2) Confirm they match (example after fetching remote copy):
-#   sha256sum -c "${ARCHIVE}.sha256"
-# 3) Optional: restore drill into a scratch DB from the *remote* object
-# Only after steps 1–2 succeed, remove local dump/archive:
-#   shred -u -n 0 "$BACKUP_DIR"/* 2>/dev/null || rm -rf "$BACKUP_DIR"
-#   shred -u "$ARCHIVE" "${ARCHIVE}.sha256" 2>/dev/null || rm -f "$ARCHIVE" "${ARCHIVE}.sha256"
+# --- Remote integrity gate (REQUIRED before deleting local copies) ---
+VERIFY_DIR="$(mktemp -d /var/backups/yorza/yorza-verify.XXXXXX)"
+chmod 700 "$VERIFY_DIR"
+# rclone copy remote:yorza-backups/"$ARCHIVE_BASENAME" "$VERIFY_DIR"/
+# rclone copy remote:yorza-backups/"${ARCHIVE_BASENAME}.sha256" "$VERIFY_DIR"/
+(
+  cd "$VERIFY_DIR"
+  # sha256sum -c reads the filename INSIDE the .sha256 file (basename), not an absolute path
+  sha256sum -c "${ARCHIVE_BASENAME}.sha256"
+)
+
+# Only after remote checksum passes, wipe local workdirs recursively:
+find "$WORKDIR" "$VERIFY_DIR" -type f -exec shred -u {} \;
+rm -rf "$WORKDIR" "$VERIFY_DIR"
 ```
 
-If upload or checksum verification fails, **keep** the local archive and alert the owner — do not prune.
+OpenSSL symmetric alternative (if `age` is unavailable):
+
+```bash
+tar -C "$DUMP_DIR" -czf - "$DB_NAME" \
+  | openssl enc -aes-256-cbc -pbkdf2 -pass file:/etc/yorza/backup.key -out "$ARCHIVE"
+```
+
+If upload or checksum verification fails, **keep** local encrypted archives and alert the owner.
 
 ### Restore procedure (`mongorestore`)
 
-**Prefer restoring to a disposable database/cluster first.** Restoring over production is destructive. Same rule: use `--config`, never `--uri=…` on the command line.
+Prefer a disposable DB name `${DB_NAME}_restore_test`. Restoring over production is destructive. Use the **backup/restore** URI config (not the app user).
 
 ```bash
-# Extract a verified archive (checksum already passed)
-tar -xzf /path/to/yorza-backup.tar.gz -C /tmp
-ls /tmp/*/   # find dump root (often …/tapearn)
+set -euo pipefail
+set -a
+# shellcheck disable=SC1091
+source /etc/yorza/backup.env
+set +a
 
-# Restore into a NEW database name for verification
+VERIFY_DIR="$(mktemp -d /var/backups/yorza/yorza-restore.XXXXXX)"
+chmod 700 "$VERIFY_DIR"
+# Fetch remote encrypted archive + checksum into VERIFY_DIR, then:
+(
+  cd "$VERIFY_DIR"
+  sha256sum -c "${ARCHIVE_BASENAME}.sha256"
+)
+
+RESTORE_ROOT="${VERIFY_DIR}/plain"
+mkdir -m 700 "$RESTORE_ROOT"
+age -d -i /etc/yorza/backup_age_identity -o - "${VERIFY_DIR}/${ARCHIVE_BASENAME}" \
+  | tar -C "$RESTORE_ROOT" -xzf -
+
+# /etc/yorza/mongorestore.conf → backup/restore user URI (can create ${DB_NAME}_restore_test)
 mongorestore \
-  --config /etc/yorza/mongodump.conf \
-  --nsFrom='tapearn.*' \
-  --nsTo='tapearn_restore_test.*' \
-  /tmp/<dump-root>/tapearn
+  --config /etc/yorza/mongorestore.conf \
+  --nsFrom="${DB_NAME}.*" \
+  --nsTo="${DB_NAME}_restore_test.*" \
+  "${RESTORE_ROOT}/${DB_NAME}"
 
-# Smoke-check document counts in tapearn_restore_test, then drop it.
-# Only after verification, restore into the live DB during a maintenance window:
-# mongorestore --config /etc/yorza/mongodump.conf --drop /tmp/<dump-root>/tapearn
+# Smoke-check counts in ${DB_NAME}_restore_test, then drop that DB.
+# Production cutover only in a maintenance window with owner approval:
+# mongorestore --config /etc/yorza/mongorestore.conf --drop "${RESTORE_ROOT}/${DB_NAME}"
+
+find "$VERIFY_DIR" -type f -exec shred -u {} \;
+rm -rf "$VERIFY_DIR"
 ```
 
-Record: backup timestamp, operator, destination, checksum result, restore drill result (pass/fail).
+Record: timestamp, operator, `DB_NAME`, remote checksum result, restore drill pass/fail.
+
 ---
 
 ## Complete environment checklist
 
 Aligned with [`backend/env.example`](../backend/env.example) and [`featureFlags.js`](../backend/src/config/featureFlags.js).  
-Values below are **recommended production defaults** for soft-launch — not secrets.
+Values are **recommended production defaults** — not secrets.
 
 ### Required core
 
 | Variable | Prod recommendation | Notes |
 | --- | --- | --- |
-| `NODE_ENV` | `production` | Enables guardrails + bot polling default |
-| `PORT` | `3001` (or host-assigned) | Render sets `PORT` automatically — do not hardcode against it on Render |
-| `JWT_SECRET` | **Fresh** long random | Generate: `openssl rand -base64 48` (store only in secret manager). Rotate invalidates all sessions. `preflight.sh` **hard-fails** on placeholders / length &lt; 32 |
-| `TELEGRAM_BOT_TOKEN` | **NEW BotFather token** | Required by `preflight.sh` (also accepts `BOT_TOKEN`). Rotate — historical `backend/.env` existed in git (`d37f5be` / removed by `029d8a4`). Treat any old token as burned |
+| `NODE_ENV` | `production` | **Required** by `preflight.sh` |
+| `PORT` | `3001` (or host-assigned) | Render sets `PORT` automatically |
+| `JWT_SECRET` | Fresh `openssl rand -base64 48` | Hard-fail if placeholder / whitespace / &lt;32 chars |
+| `JWT_EXPIRES_IN` | `7d` | Session lifetime |
+| `TELEGRAM_BOT_TOKEN` | **NEW** BotFather token | **Only** this name — do not use `BOT_TOKEN` |
 | `TELEGRAM_BOT_USERNAME` | `YORZAEARNBOT` (no `@`) | Public username |
-| `MONGODB_URI` | Atlas / self-hosted URI | No `USE_MEMORY_MONGO` |
-| `FRONTEND_URL` | `https://faiqali-dot.github.io/tapEarn/` | Trailing slash OK; bot strips it. Used for Mini App button + `/terms` `/privacy` links |
-| `STARS_SUBSCRIPTION_AMOUNT` | `100` | Matches Stars checkout |
-| `ADMIN_TELEGRAM_IDS` | Owner Telegram numeric IDs | Comma-separated; for `/api/admin/*` |
+| `TELEGRAM_BOT_POLLING` | unset (on in prod) | `false` **hard-fails** preflight (soft-launch) |
+| `MONGODB_URI` | Atlas M10 / self-hosted | Non-localhost; app `readWrite` user |
+| `FRONTEND_URL` | `https://faiqali-dot.github.io/tapEarn/` | https, non-localhost; feeds bot links **and** CORS origin |
+| `STARS_SUBSCRIPTION_AMOUNT` | `100` | Strict positive integer; product price 100 |
+| `ADMIN_TELEGRAM_IDS` | Owner Telegram numeric IDs | Comma-separated |
 
 ### Admin panel bootstrap (env-only)
 
 | Variable | Prod recommendation | Notes |
 | --- | --- | --- |
-| `ADMIN_PANEL_BOOTSTRAP_USERNAME` | Set **once** on empty DB | **Never** put real values in frontend, docs, or git. Omit after first successful seed |
-| `ADMIN_PANEL_BOOTSTRAP_PASSWORD` | Strong unique password | Same rules. Hardcoded defaults were removed in `6d88541` — rotate any legacy password that ever shipped |
+| `ADMIN_PANEL_BOOTSTRAP_USERNAME` | Strong unique; once on empty DB | Omit after seed; preflight rejects placeholders if set |
+| `ADMIN_PANEL_BOOTSTRAP_PASSWORD` | ≥12 chars, non-placeholder | Same; never in frontend/docs/git |
 
-### Forbidden in production (must be unset / false)
+### Forbidden in production
 
 | Variable | Must be |
 | --- | --- |
-| `ALLOW_DEV_AUTH` | unset or not `true` |
-| `USE_MEMORY_MONGO` | unset or not `true` |
-| `TON_CHAIN_MOCK` | unset or not `true` |
+| `ALLOW_DEV_AUTH` | unset / not true |
+| `USE_MEMORY_MONGO` | unset / not true |
+| `TON_CHAIN_MOCK` | unset / not true |
+| `FEATURE_STARS_AUTO_RENEW` | `false` until Go (or preflight `ALLOW_STARS_AUTO_RENEW=1`) |
 
-### Optional / recommended
+### Feature flags
+
+| Flag | Prod soft-launch default |
+| --- | --- |
+| `FEATURE_STARS_AUTO_RENEW` | **`false`** |
+| `FEATURE_STARS_REFUND` | `true` |
+| `FEATURE_REFERRAL_MILESTONES` | `true` |
+| `FEATURE_REFERRAL_VELOCITY_LIMIT` | `true` |
+| `FEATURE_DISABLE_VIDEO_EARN` | **`true`** |
+| `FEATURE_WEEKLY_LEAGUES` | `true` |
+| `FEATURE_BOSS_EVENTS` | `true` |
+
+Related tunables (defaults OK): `STARS_REFUND_PROCESSING_STALE_MS`, `SEASON_ROLLOVER_STALE_MS`, `SEASON_ROLLOVER_INTERVAL_MS`, `BOSS_SETTLEMENT_STALE_MS`, `BOSS_SETTLEMENT_INTERVAL_MS`, `REFERRAL_VELOCITY_PER_HOUR=3`, `REFERRAL_VELOCITY_PER_DAY=10`.
+
+### Server / logging / rate limits
 
 | Variable | Prod recommendation | Notes |
 | --- | --- | --- |
-| `PUBLIC_TON_TREASURY_ADDRESS` | Owner-set mainnet treasury or empty | Affiliate trust + `/terms`; **owner fills real address** |
-| `PUBLIC_TONVIEWER_BASE` | default `https://tonviewer.com` | Optional override |
-| `PAYMENT_WEBHOOK_SECRET` | Fresh random | Legacy YP referral webhook |
-| `TELEGRAM_BOT_POLLING` | unset (defaults on in prod) | Set `false` only for API-only replicas |
-| `CORS_ORIGINS` | optional extras | Pages + localhost already allowed in app CORS |
 | `LOG_LEVEL` | `info` | |
-| `LOG_FILE_PATH` | `./logs/app.log` | Ensure directory writable |
-| `TAP_RATE_LIMIT_MAX` | `120` | |
-| `RATE_LIMIT_MAX_REQUESTS` | `100` | |
-| `REDIS_URL` | optional | Only if you wire Redis features |
+| `LOG_FILE_PATH` | `./logs/app.log` | Ensure writable |
+| `ENABLE_ANALYTICS` | `false` | |
+| `ENABLE_DEBUG_MODE` | `false` | Do not enable in prod |
+| `TAP_RATE_LIMIT_MAX` | `120` | Per authenticated user |
+| `TAP_RATE_LIMIT_WINDOW_MS` | `60000` | Optional; falls back to general window |
+| `RATE_LIMIT_WINDOW_MS` | `900000` | General API window |
+| `RATE_LIMIT_MAX_REQUESTS` | `100` | General API max |
+| `CORS_ORIGINS` | optional extras | Comma-separated; localhost still in default allowlist |
+| `REDIS_URL` | optional / unset | Only if Redis features are wired |
+| `PAYMENT_WEBHOOK_SECRET` | Fresh random | Legacy YP referral webhook |
 
-### TON testnet tooling (not Mini App checkout)
+### TON / affiliate-trust (Stars checkout is primary)
 
-Live checkout is **Stars**. Keep testnet signer/mnemonic vars **unset** in production unless actively running testnet ops. If set, rotate them — names appeared in history (`TON_PAYMENT_SIGNER_PRIVATE_KEY`, `TON_DEPLOYER_MNEMONIC`, `TON_TREASURY_MNEMONIC`, legacy `TON_WALLET_MNEMONIC`).
-
-### Every `FEATURE_*` flag — production soft-launch defaults
-
-From `FEATURE_FLAG_DEFAULTS` + env.example:
-
-| Flag | Recommended prod default | Rationale |
+| Variable | Prod recommendation | Notes |
 | --- | --- | --- |
-| `FEATURE_STARS_AUTO_RENEW` | **`false`** | Keep off until on-device renewal test passes (**owner Go/No-Go**) |
-| `FEATURE_STARS_REFUND` | `true` | Admin Stars refund path needed for soft-launch QA |
-| `FEATURE_REFERRAL_MILESTONES` | `true` | Phase 0 milestones (1/5/10 active invitees) |
-| `FEATURE_REFERRAL_VELOCITY_LIMIT` | `true` | Cap invites (`REFERRAL_VELOCITY_PER_HOUR=3`, `REFERRAL_VELOCITY_PER_DAY=10`) |
-| `FEATURE_DISABLE_VIDEO_EARN` | **`true`** | Hide/block VIDEO “Watch & Earn” campaign YP |
-| `FEATURE_WEEKLY_LEAGUES` | `true` | Phase 1 leagues / seasons |
-| `FEATURE_BOSS_EVENTS` | `true` | Phase 2 cooperative boss events |
-
-Related optional tunables (defaults OK):  
-`STARS_REFUND_PROCESSING_STALE_MS`, `SEASON_ROLLOVER_STALE_MS`, `SEASON_ROLLOVER_INTERVAL_MS`, `BOSS_SETTLEMENT_STALE_MS`, `BOSS_SETTLEMENT_INTERVAL_MS`.
+| `PUBLIC_TON_TREASURY_ADDRESS` | Owner mainnet treasury or empty | Invite + `/terms` |
+| `PUBLIC_TONVIEWER_BASE` | default `https://tonviewer.com` | Optional |
+| `TON_CONNECT_DOMAIN` | `faiqali-dot.github.io` | Matches Pages host |
+| `TON_NETWORK` | `testnet` (tooling) | Live Mini App checkout is Stars |
+| `TON_SUBSCRIPTION_AMOUNT` | `0.1` | Testnet tooling only |
+| `TON_SUBSCRIPTION_DURATION_DAYS` | `30` | Testnet tooling |
+| `TON_TESTNET_TREASURY_ADDRESS` | unset in prod unless testnet ops | |
+| `TON_TESTNET_REFERRAL_CONTRACT_ADDRESS` | unset unless testnet ops | |
+| `TON_TESTNET_RPC_URL` | `https://testnet.toncenter.com/api/v2` | |
+| `TON_TESTNET_FWD_FEE_NANOTON` | optional override | |
+| `TONCENTER_API_KEY` | unset or rotated if used | |
+| `TON_PAYMENT_SIGNER_PRIVATE_KEY` | **unset** in prod Stars path | Rotate if ever set |
+| `TON_PAYMENT_SIGNER_PUBLIC_KEY` | unset unless needed | |
+| `TON_DEPLOYER_MNEMONIC` | unset | Testnet scripts only |
+| `TON_TREASURY_MNEMONIC` | unset | Testnet scripts only |
+| `TON_DEPLOY_SKIP_SMOKE` | unset | |
+| `TON_SWEEP_MIN_LEAVE_NANOTON` | unset | |
+| `TON_SWEEP_MSG_VALUE_NANOTON` | unset | |
 
 ### Frontend (GitHub Pages build)
 
-Set in CI / workflow, not in backend env:
-
 | Variable | Soft-launch value |
 | --- | --- |
-| `VITE_API_BASE_URL` | `https://yorza.onrender.com/api` **or** your VPS `https://api.example.com/api` |
+| `VITE_API_BASE_URL` | `https://yorza.onrender.com/api` or VPS `https://api.example.com/api` |
 | `GITHUB_PAGES` | `true` (workflow) |
 | `VITE_TELEGRAM_BOT_USERNAME` | bot username without `@` |
-| `VITE_PUBLIC_TON_TREASURY_ADDRESS` | optional mirror of public treasury |
+| `VITE_PUBLIC_TON_TREASURY_ADDRESS` | optional mirror |
+| `VITE_TON_CONNECT_MANIFEST_URL` | Pages manifest URL |
+| `VITE_TON_NETWORK` | `testnet` (tooling hint) |
+| `VITE_ENABLE_ANALYTICS` / `VITE_ENABLE_DEBUG_MODE` | `false` |
 
 ---
 
@@ -428,107 +567,81 @@ Set in CI / workflow, not in backend env:
 
 ### A. Pre-deploy gates
 
-1. **Secret rotation complete** (see checklist below) — especially BotFather token + `JWT_SECRET` + Mongo user.
-2. **Duplicate wallet check** (exit `0` required before relying on partial unique index):
+1. Secret rotation complete (BotFather token + `JWT_SECRET` + Mongo users).
+2. Duplicate wallet check via preflight (preferred) or:
 
    ```bash
-   MONGODB_URI='mongodb+srv://…' npm run check-duplicate-wallets --prefix backend
+   # Load MONGODB_URI from EnvironmentFile / secret store — do NOT paste the URI on the shell line.
+   sudo systemd-run --uid=yorza --property=EnvironmentFile=/etc/yorza/backend.env \
+     --working-directory=/opt/yorza/app/backend \
+     npm run check-duplicate-wallets
    ```
 
-   Script: [`backend/scripts/checkDuplicateWalletAddresses.js`](../backend/scripts/checkDuplicateWalletAddresses.js).  
-   Exit `0` = safe; `1` = duplicates must be resolved; `2` = config/connection error.
-
-3. Or use the helper (read-only / preflight):
-
-   ```bash
-   export MONGODB_URI='…'   # from secret store
-   export HEALTH_URL='https://yorza.onrender.com/health'  # optional for post-check
-   ./scripts/deploy/preflight.sh
-   ```
+3. Full preflight (unit `ExecStartPre` or `systemd-run` as above). Soft-launch expects exit `0` only when `NODE_ENV=production` and all hard-fail rules pass.
 
 ### B. Index creation verification
 
-Mongoose creates indexes on model load (`autoIndex` default). After a successful boot against the target DB, verify in `mongosh`:
+After boot, in `mongosh` against the **app** DB (`DB_NAME`):
 
 ```javascript
-// Partial unique wallets
 db.users.getIndexes().filter(i => i.name === 'walletAddress_partial_unique')
-// Expect: unique + partialFilterExpression on walletAddress string $gt ''
-
-// Stars charge idempotency
 db.payments.getIndexes().filter(i => i.name === 'telegram_payment_charge_id_unique')
-// Expect: unique + partialFilterExpression { telegramPaymentChargeId: { $type: 'string' } }
-
-// Season uniqueness + rollover query support
 db.seasons.getIndexes()
-// Expect: unique seasonKey; compound { status, endsAt }
-
-// Boss lifecycle queries
 db.bossevents.getIndexes()
-// Expect: { status, startsAt, endsAt } and { startsAt, endsAt }
 ```
-
-If `walletAddress_partial_unique` creation fails, re-run the duplicate check and resolve collisions **before** retrying deploy.
 
 ### C. BotFather Mini App + commands (**owner**)
 
-1. Mini App / Web App URL:
+Mini App URL: `https://faiqali-dot.github.io/tapEarn/`
 
-   `https://faiqali-dot.github.io/tapEarn/`
-
-2. Bot commands (BotFather → `/setcommands`):
-
-   ```
-   start - Open YORZA
-   help - Help and commands
-   paysupport - Payment and refund help
-   terms - Terms of use
-   privacy - Privacy policy
-   ```
-
-3. Confirm handlers exist in [`telegramBot.js`](../backend/src/bot/telegramBot.js): `/start`, `/help`, `/paysupport`, `/terms`, `/privacy`.
+```
+start - Open YORZA
+help - Help and commands
+paysupport - Payment and refund help
+terms - Terms of use
+privacy - Privacy policy
+```
 
 ### D. Deploy API
 
-**VPS:** `git fetch && git checkout <release-sha>` → `npm ci --omit=dev` in `backend` → `systemctl restart yorza-api`.  
-**Render:** deploy from `main` (or pinned release); confirm build/start commands above.
+**VPS:** as `yorza`, `git fetch && git checkout <release-sha>` → `npm ci --omit=dev` in `backend` → as sudoer `sudo systemctl restart yorza-api`.  
+**Render:** deploy from `main` (or pinned release).
 
 ### E. Bot polling verification
 
-1. `GET https://<api-host>/health` → `status: ok`, `auth.botTokenConfigured: true`, `auth.devAuthEnabled: false`.
-2. Message the bot `/start` — receive welcome + **Open YORZA** web_app button.
-3. Process logs show no “Telegram bot not started” / polling skipped warnings.
-4. Ensure **no second poller** (local laptop, second service) uses the same token.
+1. `./scripts/deploy/healthcheck.sh https://<api-host>` → strict auth booleans.
+2. `/start` → welcome + Open YORZA.
+3. **Single-poller attestation:** no second host/service with the same token (document who owns the poller).
 
 ### F. Frontend rebuild + GitHub Pages
 
-1. Confirm workflow `.github/workflows/deploy-github-pages.yml` `VITE_API_BASE_URL` matches the live API.
-2. Push to `main` or run **workflow_dispatch** → wait for `gh-pages` publish.
-3. Open `https://faiqali-dot.github.io/tapEarn/` inside Telegram WebView (not only desktop Chrome).
+1. Confirm workflow `VITE_API_BASE_URL`.
+2. **Before deploy:** record current `gh-pages` orphan commit SHA (`git ls-remote origin gh-pages`).
+3. Push to `main` or `workflow_dispatch` on **current** `main` — workflow_dispatch does **not** rebuild an arbitrary older SHA by itself; to roll back Pages you must re-run a workflow from a commit that still has the good frontend (or force-push a known-good `gh-pages` tree from CI artifacts / recorded SHA).
+4. Open the Mini App inside Telegram WebView.
 
 ### G. Post-deploy health + logs
 
 ```bash
 ./scripts/deploy/healthcheck.sh https://yorza.onrender.com
-# or
-curl -fsS https://yorza.onrender.com/health | jq .
 ```
 
 | Host | Log location |
 | --- | --- |
 | systemd VPS | `journalctl -u yorza-api -f` |
 | Render | Dashboard → Logs |
-| App file log | `LOG_FILE_PATH` (default `./logs/app.log`) |
+| App file log | `LOG_FILE_PATH` |
 
 ### H. Rollback procedure
 
-1. **API (VPS):**  
-   `cd /opt/yorza/app && git fetch && git checkout <last-known-good-sha>` → `cd backend && npm ci --omit=dev` → `sudo systemctl restart yorza-api` → healthcheck + `/start`.
-2. **API (Render):** Dashboard → deploy previous successful deploy (or re-deploy prior commit).
-3. **Frontend:** re-run Pages workflow from the last good `main` commit, or force-push previous `gh-pages` artifact from that commit’s CI.
-4. **Feature kill-switches** (no redeploy of code required if env-only): set `FEATURE_BOSS_EVENTS=false`, `FEATURE_WEEKLY_LEAGUES=false`, and/or keep `FEATURE_STARS_AUTO_RENEW=false`, then restart the process.
-5. **Data:** restore Mongo from the pre-deploy `mongodump` only if a migration corrupted data — prefer scratch restore first.
-6. Record rollback SHA, time (UTC), and symptom in the incident note.
+1. **API (VPS):** checkout last-known-good SHA → `npm ci --omit=dev` → `systemctl restart yorza-api` → healthcheck + `/start`.
+2. **API (Render):** redeploy previous successful deploy.
+3. **Frontend (GitHub Pages):**
+   - You should have recorded the pre-deploy `gh-pages` SHA (§F).
+   - `workflow_dispatch` alone **cannot** target an arbitrary older commit; either re-run the Pages workflow from a good `main` commit (revert/forward-fix on `main`) or restore `gh-pages` from the recorded SHA/artifact under owner control.
+4. Feature kill-switches: `FEATURE_BOSS_EVENTS=false`, `FEATURE_WEEKLY_LEAGUES=false`, keep `FEATURE_STARS_AUTO_RENEW=false`, restart.
+5. **Data:** restore from verified encrypted backup using the backup/restore identity; prefer scratch DB first.
+6. Record rollback SHAs (API + `gh-pages`), time (UTC), symptom.
 
 ---
 
@@ -536,36 +649,23 @@ curl -fsS https://yorza.onrender.com/health | jq .
 
 ### What appeared in git history (variable **names** / files only — **no values**)
 
-Inspected via `git log` / path history. **Do not** `git show` old blobs into tickets or docs.
-
 | Artifact | Evidence (names/paths only) | Action |
 | --- | --- | --- |
-| `backend/.env` | Present in early commits (`d37f5be`); removed from tree (`029d8a4`) | Treat **all** keys that lived there as potentially exposed |
-| Keys seen in that historical file (names) | `TELEGRAM_BOT_TOKEN`, `JWT_SECRET`, `MONGODB_URI`, `REDIS_URL`, `TON_WALLET_MNEMONIC`, `TON_CONTRACT_ADDRESS`, `TON_RPC_URL`, plus rate-limit/log flags | Rotate each that was ever real |
-| Admin bootstrap | Hardcoded defaults removed in `6d88541`; env-only `ADMIN_PANEL_BOOTSTRAP_*` since | If any default/password was ever used in prod, change panel password / re-seed policy |
-| TON signer / mnemonics (names in history) | `TON_PAYMENT_SIGNER_PRIVATE_KEY`, `TON_DEPLOYER_MNEMONIC`, `TON_TREASURY_MNEMONIC`, `TONCENTER_API_KEY` | Rotate/discard; unused in Stars checkout path |
-| `PAYMENT_WEBHOOK_SECRET` | Name in env.example + history | Issue a new random value in host env |
-| Docs note | `documents/MVP_STATUS.md` still lists rotation as pre-launch work | Complete before public launch |
+| `backend/.env` | Early commits (`d37f5be`); removed (`029d8a4`) | Treat keys as potentially exposed |
+| Historical key names | `TELEGRAM_BOT_TOKEN`, `JWT_SECRET`, `MONGODB_URI`, `REDIS_URL`, `TON_WALLET_MNEMONIC`, … | Rotate if ever real |
+| Admin bootstrap | Hardcoded defaults removed `6d88541` | Rotate any legacy password |
+| TON signer / mnemonics | `TON_PAYMENT_SIGNER_PRIVATE_KEY`, `TON_DEPLOYER_MNEMONIC`, `TON_TREASURY_MNEMONIC`, `TONCENTER_API_KEY` | Rotate/discard |
 
-### Where to rotate each secret
+### Where to rotate
 
-| Secret | Rotate at | Verify old value is dead |
+| Secret | Rotate at | Verify old is dead |
 | --- | --- | --- |
-| `TELEGRAM_BOT_TOKEN` | [@BotFather](https://t.me/BotFather) → API Token → Revoke/regenerate | Old token `getMe` fails; new token `/start` works; only one poller |
-| `JWT_SECRET` | Host env only (`openssl rand -base64 48`) | Restart API; old JWTs get `401`; users re-auth via Telegram |
-| `MONGODB_URI` / DB password | Atlas Database Access (or self-hosted users) | Old URI auth fails; app connects with new URI; backups still work |
-| `ADMIN_PANEL_BOOTSTRAP_*` | Host env for **first** seed only; afterward change password via panel/DB | Bootstrap env vars removed after seed; login with new creds; old password fails |
-| `PAYMENT_WEBHOOK_SECRET` | Host env | Callers using old secret fail auth |
-| `TON_*` keys / mnemonics | Discard or regenerate offline; update env if still needed for testnet | Old keys cannot sign; funds moved off any compromised wallets (**owner**) |
-| `TONCENTER_API_KEY` | Toncenter dashboard | Old key rejected |
-| Render / VPS / GitHub | Platform account passwords + 2FA (**owner**) | Session revoke; confirm deploy hooks still work |
-
-### After rotation
-
-1. Update host secret store only.
-2. Restart API; run `./scripts/deploy/healthcheck.sh`.
-3. Soft-launch smoke: `/start`, Mini App open, one admin panel login.
-4. Never commit the new values; never paste them into PR descriptions.
+| `TELEGRAM_BOT_TOKEN` | BotFather revoke/regenerate | Old `getMe` fails; single poller |
+| `JWT_SECRET` | Host env | Old JWTs `401` |
+| Mongo app + backup users | Atlas Database Access | Old URI auth fails |
+| `ADMIN_PANEL_BOOTSTRAP_*` | Host env once; then panel password | Old password fails |
+| `PAYMENT_WEBHOOK_SECRET` | Host env | Old secret rejected |
+| `TON_*` keys / mnemonics | Offline regenerate | Old keys useless; move funds (**owner**) |
 
 ---
 
@@ -573,14 +673,14 @@ Inspected via `git log` / path history. **Do not** `git show` old blobs into tic
 
 | Script | Purpose |
 | --- | --- |
-| [`scripts/deploy/preflight.sh`](../scripts/deploy/preflight.sh) | Hard-fails on missing bot token / required env, weak `JWT_SECRET`, or `ALLOW_DEV_AUTH` / `USE_MEMORY_MONGO` / `TON_CHAIN_MOCK`; then `check-duplicate-wallets` + optional health |
-| [`scripts/deploy/healthcheck.sh`](../scripts/deploy/healthcheck.sh) | `GET /health`; hard-fails if `status≠ok`, `devAuthEnabled`, or missing bot config |
+| [`scripts/deploy/preflight.sh`](../scripts/deploy/preflight.sh) | Requires `NODE_ENV=production`, `TELEGRAM_BOT_TOKEN`, https `FRONTEND_URL`, non-localhost Mongo, integer Stars amount; hard-fails unsafe flags / auto-renew / polling off |
+| [`scripts/deploy/healthcheck.sh`](../scripts/deploy/healthcheck.sh) | https-only; rejects URL userinfo; requires strict boolean auth fields |
 | [`scripts/deploy/README.md`](../scripts/deploy/README.md) | Usage |
 
 ---
 
 ## Related docs
 
-- Soft-launch on-device QA: [`docs/SOFT_LAUNCH_CHECKLIST.md`](./SOFT_LAUNCH_CHECKLIST.md)
+- Soft-launch QA: [`docs/SOFT_LAUNCH_CHECKLIST.md`](./SOFT_LAUNCH_CHECKLIST.md)
 - Local development: [`documents/LOCAL_DEV.md`](../documents/LOCAL_DEV.md)
-- Backend README guardrails: [`backend/README.md`](../backend/README.md)
+- Backend README: [`backend/README.md`](../backend/README.md)

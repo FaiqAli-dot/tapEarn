@@ -1,34 +1,37 @@
 # Deploy helper scripts
 
-Read-only / preflight helpers for YORZA production deploys. **No secrets are written or printed as values** — scripts only check that required variable *names* are set (and that unsafe flags / weak secrets are absent).
+Read-only / preflight helpers for YORZA **production** deploys. Never print secret values.
 
-See the full runbook: [`docs/DEPLOYMENT.md`](../../docs/DEPLOYMENT.md).
+Full runbook: [`docs/DEPLOYMENT.md`](../../docs/DEPLOYMENT.md).
 
 ## Scripts
 
 | File | What it does |
 | --- | --- |
-| `preflight.sh` | **Hard-fails** if `TELEGRAM_BOT_TOKEN`/`BOT_TOKEN`, `MONGODB_URI`, `JWT_SECRET`, `FRONTEND_URL`, or `STARS_SUBSCRIPTION_AMOUNT` missing; if `JWT_SECRET` is placeholder/short; if `ALLOW_DEV_AUTH`, `USE_MEMORY_MONGO`, or `TON_CHAIN_MOCK` is true. Then runs `check-duplicate-wallets` and optional health |
-| `healthcheck.sh` | `GET {base}/health`; **hard-fails** unless `status=ok`, bot configured, and `devAuthEnabled` is false |
+| `preflight.sh` | Requires `NODE_ENV=production`, `TELEGRAM_BOT_TOKEN` (not `BOT_TOKEN`), https non-localhost `FRONTEND_URL`, non-localhost `MONGODB_URI`, positive-integer `STARS_SUBSCRIPTION_AMOUNT`, strong `JWT_SECRET`. Hard-fails `ALLOW_DEV_AUTH` / `USE_MEMORY_MONGO` / `TON_CHAIN_MOCK`, `TELEGRAM_BOT_POLLING=false`, and `FEATURE_STARS_AUTO_RENEW=true` unless `ALLOW_STARS_AUTO_RENEW=1`. Then wallet-dupe check + optional health |
+| `healthcheck.sh` | https-only; rejects URL userinfo; `curl --` before URL; requires JSON `status=="ok"` and **strict booleans** `auth.devAuthEnabled===false` and `auth.botTokenConfigured===true` |
 
 ## Usage
 
-From the repo root:
+Prefer loading env via **systemd `EnvironmentFile`** (see runbook). Avoid `source` of root `0600` files in an interactive shell when possible.
 
 ```bash
-# Load secrets from your secret store first (example — do not commit the file):
-#   set -a; source /etc/yorza/backend.env; set +a
-
-export HEALTH_URL=https://yorza.onrender.com/health   # optional
-./scripts/deploy/preflight.sh
+# Example one-shot with the same EnvironmentFile the unit uses:
+sudo systemd-run --uid=yorza \
+  --property=EnvironmentFile=/etc/yorza/backend.env \
+  --property=Environment=NODE_ENV=production \
+  --property=Environment=SKIP_WALLET_CHECK=1 \
+  --working-directory=/opt/yorza/app \
+  /opt/yorza/app/scripts/deploy/preflight.sh
 
 ./scripts/deploy/healthcheck.sh https://yorza.onrender.com
 ```
 
-Exit codes: `0` success, non-zero failure (safe for CI / systemd `ExecStartPre`).
+Env knobs: `SKIP_WALLET_CHECK=1`, `SKIP_HEALTH=1`, `ALLOW_STARS_AUTO_RENEW=1` (owner override only).
+
+Exit codes: `0` success, non-zero failure (safe for `ExecStartPre`).
 
 ## Safety
 
-- Never pass real tokens on the command line in shared shell history when avoidable — prefer systemd `EnvironmentFile` / Render env.
-- These scripts do not modify databases (wallet check is a read-only aggregation).
-- Do not add CI workflow steps that echo secret values.
+- Never paste connection strings or tokens onto the shell command line.
+- Do not echo secrets in CI.
