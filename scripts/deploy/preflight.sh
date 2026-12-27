@@ -111,60 +111,34 @@ is_weak_bootstrap_password() {
   return 1
 }
 
-# True for IPv4/IPv6 loopback and localhost DNS names.
-# NOTE: bash `case` treats […] as a character class — never match literal "[::1]" via case.
-is_loopback_host() {
-  local host bare
-  host="$(printf '%s' "${1-}" | tr '[:upper:]' '[:lower:]')"
-  bare="$host"
-  # Strip IPv6 brackets: [::1] → ::1
-  if [[ "$bare" == \[*\] ]]; then
-    bare="${bare:1:$((${#bare} - 2))}"
-  fi
-  case "$bare" in
-    localhost|127.0.0.1|0.0.0.0|::1|0:0:0:0:0:0:0:1)
-      return 0
-      ;;
-  esac
-  # *.localhost (e.g. app.localhost)
-  if [[ "$bare" == *.localhost ]]; then
-    return 0
-  fi
-  return 1
-}
-
-# Extract host from https:// URL, preserving [IPv6] brackets (do not use %%:* on bracket form).
-frontend_host_from_url() {
-  local url="${1-}"
-  local rest="${url#https://}"
-  if [[ "$rest" == \[* ]]; then
-    printf '%s' "$rest" | sed -E 's#^(\[[0-9a-fA-F:.]+\]).*#\1#'
-  else
-    rest="${rest%%/*}"
-    printf '%s' "${rest%%:*}"
-  fi
-}
-
-# Extract host from mongodb:// or mongodb+srv:// URI authority (after optional userinfo).
-mongo_host_from_uri() {
-  local uri="${1-}"
-  local auth hostport
-  auth="$(printf '%s' "$uri" | sed -E 's#^mongodb(\+srv)?://##' | cut -d/ -f1)"
-  hostport="${auth##*@}"
-  if [[ "$hostport" == \[* ]]; then
-    # [IPv6] or [IPv6]:port
-    printf '%s' "$hostport" | sed -E 's#^(\[[0-9a-fA-F:.]+\]).*#\1#'
-  elif [[ "$hostport" == *:*:* ]]; then
-    # Unbracketed IPv6 (multiple colons). Strip trailing :port if present.
-    if [[ "$hostport" =~ ^(.+):([0-9]+)$ ]]; then
-      printf '%s' "${BASH_REMATCH[1]}"
-    else
-      printf '%s' "$hostport"
-    fi
-  else
-    # hostname or IPv4, optional :port
-    printf '%s' "${hostport%%:*}"
-  fi
+# Classify every host in the URL held by env var $1: ok | loopback | invalid.
+# Uses Node's URL parser so equivalent spellings ([0::1], 127.1, localhost.) are
+# normalized. The value is read from the environment, never argv, and never printed.
+# Anything unparseable is "invalid", so callers fail closed.
+classify_url_hosts() {
+  URL_VAR="$1" node -e '
+    const net = require("net");
+    const raw = (process.env[process.env.URL_VAR] || "").trim();
+    const blocked = new net.BlockList();
+    blocked.addSubnet("127.0.0.0", 8, "ipv4");
+    blocked.addSubnet("0.0.0.0", 8, "ipv4");
+    blocked.addAddress("::1", "ipv6");
+    blocked.addAddress("::", "ipv6");
+    blocked.addSubnet("::ffff:127.0.0.0", 104, "ipv6");
+    blocked.addSubnet("::ffff:0.0.0.0", 104, "ipv6");
+    let result = "ok";
+    try {
+      const authority = raw.replace(/^[a-z][a-z0-9+.-]*:\/\//i, "").split(/[\/?#]/)[0];
+      for (const entry of authority.slice(authority.lastIndexOf("@") + 1).split(",")) {
+        if (!entry) throw new Error("empty host");
+        const host = new URL("https://" + entry).hostname.replace(/^\[|\]$/g, "").replace(/\.$/, "");
+        const family = net.isIP(host);
+        if (host === "localhost" || host.endsWith(".localhost") ||
+            (family && blocked.check(host, family === 6 ? "ipv6" : "ipv4"))) result = "loopback";
+      }
+    } catch { result = "invalid"; }
+    process.stdout.write(result);
+  ' 2>/dev/null || printf 'invalid'
 }
 
 info "YORZA preflight (repo: ${ROOT})"
@@ -176,6 +150,13 @@ if [[ "$NODE_ENV_TRIM" != "production" ]]; then
 else
   ok "NODE_ENV=production"
 fi
+
+# --- Unfilled runbook placeholders (names only) ---
+while IFS= read -r name; do
+  if [[ "${!name-}" == *"<OWNER_FILL"* ]]; then
+    fail "${name} still contains an <OWNER_FILL> placeholder"
+  fi
+done < <(compgen -e)
 
 # --- Required names ---
 for var in MONGODB_URI JWT_SECRET FRONTEND_URL STARS_SUBSCRIPTION_AMOUNT TELEGRAM_BOT_TOKEN; do
@@ -227,12 +208,11 @@ if [[ -n "$FRONTEND_TRIM" ]]; then
   elif [[ "$FRONTEND_TRIM" =~ ^https://[^/]*@ ]]; then
     fail "FRONTEND_URL must not embed credentials (userinfo)"
   else
-    FRONTEND_HOST="$(frontend_host_from_url "$FRONTEND_TRIM")"
-    if is_loopback_host "$FRONTEND_HOST"; then
-      fail "FRONTEND_URL must not point at localhost/loopback (incl. [::1] / ::1) in production"
-    else
-      ok "FRONTEND_URL is https and non-loopback"
-    fi
+    case "$(classify_url_hosts FRONTEND_URL)" in
+      ok) ok "FRONTEND_URL is https and non-loopback" ;;
+      loopback) fail "FRONTEND_URL must not point at localhost/loopback (incl. [::1] / ::1) in production" ;;
+      *) fail "FRONTEND_URL host could not be parsed" ;;
+    esac
   fi
 fi
 
@@ -241,12 +221,11 @@ MONGO_TRIM="$(trim "${MONGODB_URI-}")"
 if [[ -n "$MONGO_TRIM" ]]; then
   case "$MONGO_TRIM" in
     mongodb://*|mongodb+srv://*)
-      MONGO_HOST="$(mongo_host_from_uri "$MONGO_TRIM")"
-      if is_loopback_host "$MONGO_HOST"; then
-        fail "MONGODB_URI must not target localhost/loopback (incl. [::1] / ::1) in production"
-      else
-        ok "MONGODB_URI scheme OK and host is non-loopback"
-      fi
+      case "$(classify_url_hosts MONGODB_URI)" in
+        ok) ok "MONGODB_URI scheme OK and all hosts are non-loopback" ;;
+        loopback) fail "MONGODB_URI must not target localhost/loopback (incl. [::1] / ::1) in production" ;;
+        *) fail "MONGODB_URI host could not be parsed (value not shown)" ;;
+      esac
       ;;
     *)
       fail "MONGODB_URI must start with mongodb:// or mongodb+srv://"
