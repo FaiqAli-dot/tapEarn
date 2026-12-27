@@ -636,7 +636,7 @@ describe('weekly clan quests + league isolation', () => {
     }).lean();
     assert.ok(docBefore.completedAt);
 
-    // Top contributor leaves — live ACTIVE progress drops below target
+    // Top contributor leaves — live ACTIVE progress would drop without latch/departed counts
     await leaveClan('latch-lead');
     await refreshClanQuestProgress(created.clan.id);
 
@@ -662,6 +662,50 @@ describe('weekly clan quests + league isolation', () => {
     assert.equal(afterQuest.claimable, true);
 
     const claim = await claimClanQuest('latch-stay', created.clan.id, 'weekly-taps');
+    assert.equal(claim.duplicate, false);
+    assert.equal(claim.ypReward, tapsDef.ypReward);
+  });
+
+  it('keeps quest complete after leave with no intermediate quest refresh', async () => {
+    // Regression: recordClanActivity does not refresh ClanQuest docs. Leaving
+    // before any get/claim/refresh must still latch completion and leave the
+    // quest claimable for remaining eligible members.
+    await createUser('noref-lead', { points: CLAN_CREATE_YP_COST });
+    await createUser('noref-stay', { points: 0 });
+    const created = await createClan('noref-lead', { name: 'No Refresh', tag: 'NRF' });
+    await joinClanByCode('noref-stay', created.clan.inviteCode);
+
+    const tapsDef = CLAN_QUEST_DEFS.find((d) => d.questId === 'weekly-taps');
+    await recordClanActivity('noref-lead', { taps: tapsDef.target });
+    await recordClanActivity('noref-stay', {
+      taps: CLAN_QUEST_MIN_PERSONAL_BY_METRIC.TAPS
+    });
+
+    const weekKey = currentWeekKey();
+    const beforeLeave = await ClanQuest.findOne({
+      clanId: created.clan.id,
+      weekKey,
+      questId: 'weekly-taps'
+    }).lean();
+    // Either no quest doc yet, or progress not latched — no intermediate refresh.
+    assert.ok(!beforeLeave || !beforeLeave.completedAt);
+
+    await leaveClan('noref-lead');
+
+    const afterLeave = await getClanQuests(created.clan.id, 'noref-stay');
+    const quest = afterLeave.quests.find((q) => q.questId === 'weekly-taps');
+    assert.equal(quest.complete, true);
+    assert.equal(quest.claimable, true);
+
+    const doc = await ClanQuest.findOne({
+      clanId: created.clan.id,
+      weekKey,
+      questId: 'weekly-taps'
+    }).lean();
+    assert.ok(doc?.completedAt);
+    assert.ok(doc.progress >= tapsDef.target);
+
+    const claim = await claimClanQuest('noref-stay', created.clan.id, 'weekly-taps');
     assert.equal(claim.duplicate, false);
     assert.equal(claim.ypReward, tapsDef.ypReward);
   });

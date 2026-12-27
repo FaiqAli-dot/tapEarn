@@ -151,11 +151,15 @@ export async function recordClanActivity(userId, deltas = {}) {
   return { recorded: Boolean(updated), membership: updated };
 }
 
+/**
+ * Weekly clan progress includes ACTIVE members and same-week departed
+ * (LEFT/KICKED) so a leaver cannot erase contributions that already landed.
+ */
 async function aggregateClanProgress(clanId, weekKey) {
   const members = await ClanMember.find({
     clanId,
-    status: 'ACTIVE',
-    weekKey
+    weekKey,
+    status: { $in: ['ACTIVE', 'LEFT', 'KICKED'] }
   })
     .select('weekTaps weekBossDamage weekQuestsCompleted')
     .lean();
@@ -204,35 +208,71 @@ export async function ensureClanQuests(clanId, weekKey = currentWeekKey()) {
 export async function refreshClanQuestProgress(clanId, weekKey = currentWeekKey()) {
   await ensureClanQuests(clanId, weekKey);
   const totals = await aggregateClanProgress(clanId, weekKey);
+  const now = new Date();
 
   for (const def of CLAN_QUEST_DEFS) {
     const liveProgress = totals[def.metric] || 0;
     const existing = await ClanQuest.findOne({ clanId, weekKey, questId: def.questId })
       .select('completedAt progress')
       .lean();
+    const alreadyLatched = existing?.completedAt != null;
     const nowComplete = liveProgress >= def.target;
-
-    // Latch completion: once completedAt is set, never clear it and never let
-    // stored progress fall below target (e.g. when a top contributor leaves).
-    let completedAt = existing?.completedAt || null;
-    if (!completedAt && nowComplete) {
-      completedAt = new Date();
-    }
-    const latched = Boolean(completedAt);
-    const progress = latched
-      ? Math.max(liveProgress, def.target)
+    const flooredProgress = alreadyLatched || nowComplete
+      ? Math.max(liveProgress, def.target, Number(existing?.progress) || 0)
       : liveProgress;
 
-    await ClanQuest.updateOne(
-      { clanId, weekKey, questId: def.questId },
-      {
-        $set: {
-          progress,
-          updatedAt: new Date(),
-          completedAt
+    if (alreadyLatched) {
+      // Latched: bump progress floor only — never touch completedAt.
+      await ClanQuest.updateOne(
+        {
+          clanId,
+          weekKey,
+          questId: def.questId,
+          completedAt: { $ne: null }
+        },
+        {
+          $set: {
+            progress: flooredProgress,
+            updatedAt: now
+          }
         }
-      }
-    );
+      );
+    } else if (nowComplete) {
+      // First completion: set latch only while completedAt is still null
+      // (stale concurrent refresh cannot overwrite a latch that already landed).
+      await ClanQuest.updateOne(
+        {
+          clanId,
+          weekKey,
+          questId: def.questId,
+          $or: [{ completedAt: null }, { completedAt: { $exists: false } }]
+        },
+        {
+          $set: {
+            progress: flooredProgress,
+            completedAt: now,
+            updatedAt: now
+          }
+        }
+      );
+    } else {
+      // Incomplete: progress-only write, gated on completedAt still null so a
+      // stale refresh cannot null out or clobber an already-latched quest.
+      await ClanQuest.updateOne(
+        {
+          clanId,
+          weekKey,
+          questId: def.questId,
+          $or: [{ completedAt: null }, { completedAt: { $exists: false } }]
+        },
+        {
+          $set: {
+            progress: flooredProgress,
+            updatedAt: now
+          }
+        }
+      );
+    }
   }
 
   return ClanQuest.find({ clanId, weekKey }).lean();
@@ -244,24 +284,13 @@ function personalContribution(membership, metric) {
   return Math.max(0, Number(membership[field]) || 0);
 }
 
-function canClaimWithContribution(membership, def, quest) {
+function canClaimWithContribution(membership, def) {
   if (!membership) return { ok: false, reason: 'NOT_IN_CLAN' };
   const minRequired = minPersonalContribution(def.metric);
   const contrib = personalContribution(membership, def.metric);
   if (contrib < minRequired) {
     return { ok: false, reason: 'NO_CONTRIBUTION', minRequired, contrib };
   }
-
-  // Late joiners who only showed up after the clan already completed the quest
-  // still need the metric minimum (checked above).
-  if (quest?.completedAt && membership.joinedAt) {
-    const joinedAt = new Date(membership.joinedAt).getTime();
-    const completedAt = new Date(quest.completedAt).getTime();
-    if (joinedAt > completedAt && contrib < minRequired) {
-      return { ok: false, reason: 'LATE_JOINER', minRequired, contrib };
-    }
-  }
-
   return { ok: true, contrib, minRequired };
 }
 
@@ -277,7 +306,7 @@ function questPublicView(doc, def, userId, membership = null) {
   const complete = isQuestComplete(doc, target);
   const claimed = userId ? claimedBy.includes(String(userId)) : false;
   const eligibility = membership
-    ? canClaimWithContribution(membership, def || doc, doc)
+    ? canClaimWithContribution(membership, def || doc)
     : { ok: false };
   const claimable = Boolean(
     complete && userId && !claimed && eligibility.ok
@@ -362,7 +391,7 @@ export async function claimClanQuest(userId, clanId, questId) {
     throw httpError('Quest not complete yet', 400, 'NOT_COMPLETE');
   }
 
-  const eligibility = canClaimWithContribution(liveMembership, def, quest);
+  const eligibility = canClaimWithContribution(liveMembership, def);
   if (!eligibility.ok) {
     throw httpError(
       `Personal contribution required to claim this clan quest (min ${eligibility.minRequired ?? minPersonalContribution(def.metric)})`,

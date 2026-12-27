@@ -685,7 +685,34 @@ async function disbandClanInternal(clan, reason, actor) {
   await clan.save();
 }
 
+/**
+ * Latch weekly quest completion while the departing member still counts as
+ * ACTIVE. Dynamic import avoids a static circular dependency with
+ * clanQuestService (which imports getActiveMembership from this module).
+ */
+async function latchQuestsBeforeDeparture(clanId) {
+  if (!clanId) return;
+  try {
+    const { refreshClanQuestProgress } = await import('./clanQuestService.js');
+    await refreshClanQuestProgress(clanId);
+  } catch {
+    // Best-effort: aggregate still counts same-week LEFT/KICKED contributions.
+  }
+}
+
 export async function leaveClan(userId) {
+  const preview = await ClanMember.findOne({
+    userId: String(userId),
+    status: 'ACTIVE'
+  }).select('_id clanId');
+  if (!preview) {
+    throw httpError('You are not in a clan', 404, 'NOT_IN_CLAN');
+  }
+
+  // Latch completion BEFORE flipping membership status so a leave without an
+  // intervening quest view/refresh cannot un-complete an already-reached quest.
+  await latchQuestsBeforeDeparture(preview.clanId);
+
   const now = new Date();
   // Atomic leave claim — concurrent leave/kick cannot double-decrement.
   const leftMembership = await ClanMember.findOneAndUpdate(
@@ -775,6 +802,10 @@ export async function kickMemberByMembershipId(actorUserId, membershipId) {
   if (!canManageTarget(actor.role, preview.role)) {
     throw httpError('Cannot kick equal or higher rank', 403, 'FORBIDDEN');
   }
+
+  // Latch completion before kicking so the member's contribution still counts
+  // toward first-time completedAt (same race as leave without a prior refresh).
+  await latchQuestsBeforeDeparture(actor.clanId);
 
   const now = new Date();
   const target = await ClanMember.findOneAndUpdate(
