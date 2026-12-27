@@ -8,7 +8,7 @@ Full runbook: [`docs/DEPLOYMENT.md`](../../docs/DEPLOYMENT.md).
 
 | File | What it does |
 | --- | --- |
-| `preflight.sh` | Requires `NODE_ENV=production`, `TELEGRAM_BOT_TOKEN` (not `BOT_TOKEN`), https non-localhost `FRONTEND_URL`, non-localhost `MONGODB_URI`, positive-integer `STARS_SUBSCRIPTION_AMOUNT`, strong `JWT_SECRET`. Hard-fails `ALLOW_DEV_AUTH` / `USE_MEMORY_MONGO` / `TON_CHAIN_MOCK`, `TELEGRAM_BOT_POLLING=false`, and `FEATURE_STARS_AUTO_RENEW=true` unless `ALLOW_STARS_AUTO_RENEW=1`. Then wallet-dupe check + optional health |
+| `preflight.sh` | Requires `NODE_ENV=production`, `TELEGRAM_BOT_TOKEN` (not `BOT_TOKEN`), https non-loopback `FRONTEND_URL` (rejects `[::1]`/`::1`), non-loopback `MONGODB_URI`, positive-integer `STARS_SUBSCRIPTION_AMOUNT`, strong `JWT_SECRET`. Hard-fails `ALLOW_DEV_AUTH` / `USE_MEMORY_MONGO` / `TON_CHAIN_MOCK`, `TELEGRAM_BOT_POLLING=false`, `FEATURE_STARS_AUTO_RENEW=true` (unless `ALLOW_STARS_AUTO_RENEW=1`), and `FEATURE_CLANS=true` (unless `ALLOW_FEATURE_CLANS=1`). Then wallet-dupe check + optional health |
 | `healthcheck.sh` | https-only; rejects URL userinfo; `curl --` before URL; requires JSON `status=="ok"` and **strict booleans** `auth.devAuthEnabled===false` and `auth.botTokenConfigured===true` |
 
 ## Usage

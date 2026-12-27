@@ -363,6 +363,10 @@ set -a
 source /etc/yorza/backup.env
 set +a
 
+# Required under set -u (fail fast if backup.env omitted them)
+: "${DB_NAME:?DB_NAME must be set in /etc/yorza/backup.env}"
+: "${BACKUP_AGE_RECIPIENT:?BACKUP_AGE_RECIPIENT must be set (or switch to openssl path)}"
+
 WORKDIR="$(mktemp -d /var/backups/yorza/yorza-backup.XXXXXX)"
 chmod 700 "$WORKDIR"
 DUMP_DIR="${WORKDIR}/dump"
@@ -387,15 +391,17 @@ chmod 600 "$ARCHIVE"
   chmod 600 "${ARCHIVE_BASENAME}.sha256"
 )
 
-# Upload BOTH files to off-box storage (tooling is owner-chosen; no creds on argv)
+# PLACEHOLDER upload — replace `remote:yorza-backups/` with YOUR rclone remote/path
+# (or use aws/gsutil/scp). These lines are NOT copy-paste production until adapted.
 #   rclone copy "$ARCHIVE" remote:yorza-backups/
 #   rclone copy "$SUM_FILE" remote:yorza-backups/
 
 # --- Remote integrity gate (REQUIRED before deleting local copies) ---
 VERIFY_DIR="$(mktemp -d /var/backups/yorza/yorza-verify.XXXXXX)"
 chmod 700 "$VERIFY_DIR"
-# rclone copy remote:yorza-backups/"$ARCHIVE_BASENAME" "$VERIFY_DIR"/
-# rclone copy remote:yorza-backups/"${ARCHIVE_BASENAME}.sha256" "$VERIFY_DIR"/
+# PLACEHOLDER download — same remote the operator configured above:
+#   rclone copy remote:yorza-backups/"$ARCHIVE_BASENAME" "$VERIFY_DIR"/
+#   rclone copy remote:yorza-backups/"${ARCHIVE_BASENAME}.sha256" "$VERIFY_DIR"/
 (
   cd "$VERIFY_DIR"
   # sha256sum -c reads the filename INSIDE the .sha256 file (basename), not an absolute path
@@ -420,6 +426,8 @@ If upload or checksum verification fails, **keep** local encrypted archives and 
 
 Prefer a disposable DB name `${DB_NAME}_restore_test`. Restoring over production is destructive. Use the **backup/restore** URI config (not the app user).
 
+Under `set -u`, **`ARCHIVE_BASENAME` must be set explicitly** (it is not inherited from the backup script). Pass the exact basename you uploaded (or export it before running).
+
 ```bash
 set -euo pipefail
 set -a
@@ -427,9 +435,18 @@ set -a
 source /etc/yorza/backup.env
 set +a
 
+# Required under set -u
+: "${DB_NAME:?DB_NAME must be set in /etc/yorza/backup.env}"
+# Exact encrypted object name previously uploaded (example only — replace):
+: "${ARCHIVE_BASENAME:?Set ARCHIVE_BASENAME to the remote object basename, e.g. yorza-DB-20261228T060000Z.tar.gz.age}"
+
 VERIFY_DIR="$(mktemp -d /var/backups/yorza/yorza-restore.XXXXXX)"
 chmod 700 "$VERIFY_DIR"
-# Fetch remote encrypted archive + checksum into VERIFY_DIR, then:
+
+# PLACEHOLDER download — adapt remote to your storage tool:
+#   rclone copy remote:yorza-backups/"$ARCHIVE_BASENAME" "$VERIFY_DIR"/
+#   rclone copy remote:yorza-backups/"${ARCHIVE_BASENAME}.sha256" "$VERIFY_DIR"/
+
 (
   cd "$VERIFY_DIR"
   sha256sum -c "${ARCHIVE_BASENAME}.sha256"
@@ -455,7 +472,7 @@ find "$VERIFY_DIR" -type f -exec shred -u {} \;
 rm -rf "$VERIFY_DIR"
 ```
 
-Record: timestamp, operator, `DB_NAME`, remote checksum result, restore drill pass/fail.
+Record: timestamp, operator, `DB_NAME`, `ARCHIVE_BASENAME`, remote checksum result, restore drill pass/fail.
 
 ---
 
@@ -507,6 +524,7 @@ Values are **recommended production defaults** — not secrets.
 | `FEATURE_DISABLE_VIDEO_EARN` | **`true`** |
 | `FEATURE_WEEKLY_LEAGUES` | `true` |
 | `FEATURE_BOSS_EVENTS` | `true` |
+| `FEATURE_CLANS` | **`false`** until [PR #29](https://github.com/FaiqAli-dot/tapEarn/pull/29) is fixed, reviewed, and merged (`true` only then; preflight hard-fails otherwise unless `ALLOW_FEATURE_CLANS=1`) |
 
 Related tunables (defaults OK): `STARS_REFUND_PROCESSING_STALE_MS`, `SEASON_ROLLOVER_STALE_MS`, `SEASON_ROLLOVER_INTERVAL_MS`, `BOSS_SETTLEMENT_STALE_MS`, `BOSS_SETTLEMENT_INTERVAL_MS`, `REFERRAL_VELOCITY_PER_HOUR=3`, `REFERRAL_VELOCITY_PER_DAY=10`.
 
@@ -673,9 +691,165 @@ privacy - Privacy policy
 
 | Script | Purpose |
 | --- | --- |
-| [`scripts/deploy/preflight.sh`](../scripts/deploy/preflight.sh) | Requires `NODE_ENV=production`, `TELEGRAM_BOT_TOKEN`, https `FRONTEND_URL`, non-localhost Mongo, integer Stars amount; hard-fails unsafe flags / auto-renew / polling off |
+| [`scripts/deploy/preflight.sh`](../scripts/deploy/preflight.sh) | Requires `NODE_ENV=production`, `TELEGRAM_BOT_TOKEN`, https `FRONTEND_URL`, non-loopback Mongo (incl. `[::1]`), integer Stars amount; hard-fails unsafe flags / auto-renew / clans / polling off |
 | [`scripts/deploy/healthcheck.sh`](../scripts/deploy/healthcheck.sh) | https-only; rejects URL userinfo; requires strict boolean auth fields |
 | [`scripts/deploy/README.md`](../scripts/deploy/README.md) | Usage |
+
+---
+
+## Launch-Morning Runbook Extract (2026-12-28, Asia/Dubai)
+
+Self-contained cutover checklist for tomorrow morning. **Secrets stay as `<OWNER_FILL>` — never paste real values into chat, git, or this file.**
+
+### 0. Owner accounts / payment (flag every paid step)
+
+| # | Step | Owner account / payment? |
+| --- | --- | --- |
+| 0.1 | Choose host: **A) VPS** (~$20–40/mo) **or B) Render** always-on | **Yes — billing** |
+| 0.2 | If Render + Atlas IP allowlist: upgrade to **Pro workspace (~$25/mo)** + **Dedicated IP set (~$100/mo)** | **Yes — Pro + IP set** |
+| 0.3 | Atlas **M10** (not Flex) for Continuous Backup / optional private endpoint | **Yes — Atlas billing** |
+| 0.4 | BotFather: revoke old token; mint **new** `TELEGRAM_BOT_TOKEN` | **Yes — BotFather** |
+| 0.5 | Set Mini App URL + bot commands in BotFather | Owner |
+| 0.6 | DNS for API hostname (VPS) or Render custom domain (optional) | Owner |
+| 0.7 | Legal/licence + terms already reviewed | Owner / legal |
+
+### 1. Host choice steps
+
+**Path A — VPS (recommended if you want a stable egress IP without Render Dedicated IPs)**
+
+1. Provision 2 vCPU / 4 GB Ubuntu (**owner payment**).
+2. As sudoer: install `git`, Node 20, Caddy, fail2ban, unattended-upgrades, ufw (see Option A above).
+3. Create `yorza` user; clone repo; `npm ci --omit=dev` in `backend`.
+4. Write `/etc/yorza/backend.env` (`0600`) from §2 below.
+5. Install systemd unit + Caddyfile from §3; `systemctl enable --now yorza-api caddy`.
+
+**Path B — Render**
+
+1. Paid Web Service, root `backend`, build `npm ci --omit=dev`, start `npm start`, health `/health` (**owner payment**).
+2. If Atlas allowlist needed: Pro workspace + Dedicated IPs (**owner payment**); paste the three IPs into Atlas Network Access.
+3. Paste §2 env into Render Environment; deploy from release SHA on `main` after merge of this PR / launch commit.
+
+### 2. Complete production env (`/etc/yorza/backend.env` or Render Environment)
+
+Copy exactly; replace only `<OWNER_FILL>` placeholders. Leave forbidden vars **unset** (do not set them to empty strings if your host treats empty as set — omit the keys).
+
+```env
+NODE_ENV=production
+PORT=3001
+
+# --- Secrets (owner fills; never commit) ---
+TELEGRAM_BOT_TOKEN=<OWNER_FILL:NEW_ROTATED_BOTFATHER_TOKEN>
+TELEGRAM_BOT_USERNAME=YORZAEARNBOT
+TELEGRAM_BOT_POLLING=true
+JWT_SECRET=<OWNER_FILL:openssl_rand_base64_48>
+JWT_EXPIRES_IN=7d
+MONGODB_URI=<OWNER_FILL:atlas_app_readWrite_uri>
+PAYMENT_WEBHOOK_SECRET=<OWNER_FILL:fresh_random>
+ADMIN_TELEGRAM_IDS=<OWNER_FILL:comma_separated_numeric_ids>
+# First boot only — omit after AdminPanelUser exists:
+ADMIN_PANEL_BOOTSTRAP_USERNAME=<OWNER_FILL:strong_unique_username>
+ADMIN_PANEL_BOOTSTRAP_PASSWORD=<OWNER_FILL:strong_password_ge_12_chars>
+
+# --- Public / product ---
+FRONTEND_URL=https://faiqali-dot.github.io/tapEarn/
+STARS_SUBSCRIPTION_AMOUNT=100
+CORS_ORIGINS=https://faiqali-dot.github.io
+PUBLIC_TON_TREASURY_ADDRESS=<OWNER_FILL_or_leave_empty>
+TON_CONNECT_DOMAIN=faiqali-dot.github.io
+LOG_LEVEL=info
+LOG_FILE_PATH=./logs/app.log
+ENABLE_ANALYTICS=false
+ENABLE_DEBUG_MODE=false
+TAP_RATE_LIMIT_MAX=120
+TAP_RATE_LIMIT_WINDOW_MS=60000
+RATE_LIMIT_WINDOW_MS=900000
+RATE_LIMIT_MAX_REQUESTS=100
+
+# --- Feature gates (launch morning) ---
+FEATURE_STARS_AUTO_RENEW=false
+FEATURE_STARS_REFUND=true
+FEATURE_REFERRAL_MILESTONES=true
+FEATURE_REFERRAL_VELOCITY_LIMIT=true
+REFERRAL_VELOCITY_PER_HOUR=3
+REFERRAL_VELOCITY_PER_DAY=10
+FEATURE_DISABLE_VIDEO_EARN=true
+FEATURE_WEEKLY_LEAGUES=true
+FEATURE_BOSS_EVENTS=true
+FEATURE_CLANS=false
+
+# --- Must remain UNSET (omit keys): ---
+# ALLOW_DEV_AUTH
+# USE_MEMORY_MONGO
+# TON_CHAIN_MOCK
+# BOT_TOKEN   (alias does not count — only TELEGRAM_BOT_TOKEN)
+```
+
+**Frontend / Pages (CI, not backend.env):**
+
+| Gate | Exact action |
+| --- | --- |
+| `VITE_API_BASE_URL` | Set in `.github/workflows/deploy-github-pages.yml` (or workflow `env`) to `https://<PRODUCTION_API_HOST>/api` |
+| Rebuild + redeploy | Push/workflow_dispatch so `gh-pages` publishes the new bundle |
+| Record SHA | `git ls-remote origin gh-pages` **before** cutover for rollback |
+
+### 3. systemd + TLS + Mongo pre-cutover
+
+**systemd** — use the unit in Option A §3 (`EnvironmentFile=/etc/yorza/backend.env`, `ExecStartPre=…/preflight.sh`, `ExecStart=/usr/bin/node src/index.js`).
+
+**Caddy** (preferred):
+
+```caddy
+api.example.com {
+  encode gzip
+  reverse_proxy 127.0.0.1:3001
+}
+```
+
+**Nginx + certbot** alternative: proxy to `127.0.0.1:3001`, then `sudo certbot --nginx -d api.example.com`.
+
+**Mongo:**
+
+1. Atlas M10 (or self-hosted); app user `readWrite` on `DB_NAME`; separate backup/restore user.
+2. Network Access: VPS egress **or** Render Dedicated IPs (not `0.0.0.0/0`).
+3. Pre-cutover duplicate-wallet check (exit 0 required):
+
+```bash
+sudo systemd-run --uid=yorza --property=EnvironmentFile=/etc/yorza/backend.env \
+  --working-directory=/opt/yorza/app/backend \
+  npm run check-duplicate-wallets
+```
+
+4. Initial encrypted backup + restore drill into `${DB_NAME}_restore_test` (see Backup/Restore sections). Set `ARCHIVE_BASENAME` explicitly on restore under `set -u`. Adapt **rclone PLACEHOLDER** lines to your remote.
+
+### 4. Preflight + healthcheck (exact)
+
+```bash
+# Preflight via the same EnvironmentFile the unit uses
+sudo systemd-run --wait --collect --uid=yorza \
+  --property=EnvironmentFile=/etc/yorza/backend.env \
+  --property=Environment=NODE_ENV=production \
+  --working-directory=/opt/yorza/app \
+  /opt/yorza/app/scripts/deploy/preflight.sh
+
+# After API is up (replace host):
+./scripts/deploy/healthcheck.sh https://<PRODUCTION_API_HOST>
+# Expect: OK … botTokenConfigured=true; devAuthEnabled=false
+# Equivalent probe:
+# curl -fsS https://<PRODUCTION_API_HOST>/health
+# → "status":"ok", auth.botTokenConfigured true, auth.devAuthEnabled false
+```
+
+Also: Telegram `/start` works; **single poller** only (no laptop/`TELEGRAM_BOT_POLLING` second process).
+
+### 5. Exact rollback
+
+1. **Backend (VPS):**  
+   `sudo -u yorza bash -lc 'cd /opt/yorza/app && git fetch && git checkout <LAST_GOOD_SHA> && cd backend && npm ci --omit=dev'`  
+   → `sudo systemctl restart yorza-api` → re-run healthcheck + `/start`.
+2. **Backend (Render):** Dashboard → redeploy previous successful deploy / prior commit.
+3. **GitHub Pages:** restore from **recorded pre-cutover `gh-pages` SHA** (or re-run Pages workflow from a good `main` commit). `workflow_dispatch` alone cannot target an arbitrary old SHA.
+4. Kill-switches if needed: keep `FEATURE_STARS_AUTO_RENEW=false`, `FEATURE_CLANS=false`; optionally `FEATURE_BOSS_EVENTS=false` / `FEATURE_WEEKLY_LEAGUES=false` + restart.
+5. Data: restore verified encrypted backup via backup/restore user into scratch first.
 
 ---
 

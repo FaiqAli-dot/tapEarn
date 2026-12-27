@@ -111,15 +111,60 @@ is_weak_bootstrap_password() {
   return 1
 }
 
-is_localhost_host() {
-  local host
+# True for IPv4/IPv6 loopback and localhost DNS names.
+# NOTE: bash `case` treats […] as a character class — never match literal "[::1]" via case.
+is_loopback_host() {
+  local host bare
   host="$(printf '%s' "${1-}" | tr '[:upper:]' '[:lower:]')"
-  case "$host" in
-    localhost|127.0.0.1|0.0.0.0|::1|[::1]|*.localhost)
+  bare="$host"
+  # Strip IPv6 brackets: [::1] → ::1
+  if [[ "$bare" == \[*\] ]]; then
+    bare="${bare:1:$((${#bare} - 2))}"
+  fi
+  case "$bare" in
+    localhost|127.0.0.1|0.0.0.0|::1|0:0:0:0:0:0:0:1)
       return 0
       ;;
   esac
+  # *.localhost (e.g. app.localhost)
+  if [[ "$bare" == *.localhost ]]; then
+    return 0
+  fi
   return 1
+}
+
+# Extract host from https:// URL, preserving [IPv6] brackets (do not use %%:* on bracket form).
+frontend_host_from_url() {
+  local url="${1-}"
+  local rest="${url#https://}"
+  if [[ "$rest" == \[* ]]; then
+    printf '%s' "$rest" | sed -E 's#^(\[[0-9a-fA-F:.]+\]).*#\1#'
+  else
+    rest="${rest%%/*}"
+    printf '%s' "${rest%%:*}"
+  fi
+}
+
+# Extract host from mongodb:// or mongodb+srv:// URI authority (after optional userinfo).
+mongo_host_from_uri() {
+  local uri="${1-}"
+  local auth hostport
+  auth="$(printf '%s' "$uri" | sed -E 's#^mongodb(\+srv)?://##' | cut -d/ -f1)"
+  hostport="${auth##*@}"
+  if [[ "$hostport" == \[* ]]; then
+    # [IPv6] or [IPv6]:port
+    printf '%s' "$hostport" | sed -E 's#^(\[[0-9a-fA-F:.]+\]).*#\1#'
+  elif [[ "$hostport" == *:*:* ]]; then
+    # Unbracketed IPv6 (multiple colons). Strip trailing :port if present.
+    if [[ "$hostport" =~ ^(.+):([0-9]+)$ ]]; then
+      printf '%s' "${BASH_REMATCH[1]}"
+    else
+      printf '%s' "$hostport"
+    fi
+  else
+    # hostname or IPv4, optional :port
+    printf '%s' "${hostport%%:*}"
+  fi
 }
 
 info "YORZA preflight (repo: ${ROOT})"
@@ -174,46 +219,33 @@ if [[ -n "$(trim "${ADMIN_PANEL_BOOTSTRAP_USERNAME-}")" || -n "$(trim "${ADMIN_P
   fi
 fi
 
-# --- FRONTEND_URL: https, non-localhost ---
+# --- FRONTEND_URL: https, non-loopback (incl. IPv6 [::1] / ::1) ---
 FRONTEND_TRIM="$(trim "${FRONTEND_URL-}")"
 if [[ -n "$FRONTEND_TRIM" ]]; then
   if [[ "$FRONTEND_TRIM" != https://* ]]; then
     fail "FRONTEND_URL must use https:// (got a non-https value)"
+  elif [[ "$FRONTEND_TRIM" =~ ^https://[^/]*@ ]]; then
+    fail "FRONTEND_URL must not embed credentials (userinfo)"
   else
-    # Parse host without printing the full URL if it somehow had userinfo (reject userinfo).
-    if [[ "$FRONTEND_TRIM" =~ ^https://[^/@]+@ ]]; then
-      fail "FRONTEND_URL must not embed credentials (userinfo)"
+    FRONTEND_HOST="$(frontend_host_from_url "$FRONTEND_TRIM")"
+    if is_loopback_host "$FRONTEND_HOST"; then
+      fail "FRONTEND_URL must not point at localhost/loopback (incl. [::1] / ::1) in production"
     else
-      FRONTEND_HOST="$(printf '%s' "$FRONTEND_TRIM" | sed -E 's#^https://([^/]+).*#\1#' | tr '[:upper:]' '[:lower:]')"
-      FRONTEND_HOST="${FRONTEND_HOST%%:*}"
-      if is_localhost_host "$FRONTEND_HOST"; then
-        fail "FRONTEND_URL must not point at localhost/loopback in production"
-      else
-        ok "FRONTEND_URL is https and non-localhost"
-      fi
+      ok "FRONTEND_URL is https and non-loopback"
     fi
   fi
 fi
 
-# --- MONGODB_URI: non-localhost ---
+# --- MONGODB_URI: non-loopback (incl. IPv6 [::1] / ::1) ---
 MONGO_TRIM="$(trim "${MONGODB_URI-}")"
 if [[ -n "$MONGO_TRIM" ]]; then
   case "$MONGO_TRIM" in
-    mongodb://localhost*|mongodb://127.0.0.1*|mongodb://0.0.0.0*|mongodb://[::1]*| \
-    mongodb+srv://localhost*|mongodb://%2F*|mongodb://%2f*)
-      fail "MONGODB_URI must not target localhost/loopback in production"
-      ;;
     mongodb://*|mongodb+srv://*)
-      # Also catch host=localhost via simple scan of authority (never print URI).
-      MONGO_AUTH="$(printf '%s' "$MONGO_TRIM" | sed -E 's#^mongodb(\+srv)?://##' | cut -d/ -f1)"
-      # strip userinfo if present for host check only
-      MONGO_HOSTPORT="${MONGO_AUTH##*@}"
-      MONGO_HOST="${MONGO_HOSTPORT%%:*}"
-      MONGO_HOST="$(printf '%s' "$MONGO_HOST" | tr '[:upper:]' '[:lower:]')"
-      if is_localhost_host "$MONGO_HOST"; then
-        fail "MONGODB_URI must not target localhost/loopback in production"
+      MONGO_HOST="$(mongo_host_from_uri "$MONGO_TRIM")"
+      if is_loopback_host "$MONGO_HOST"; then
+        fail "MONGODB_URI must not target localhost/loopback (incl. [::1] / ::1) in production"
       else
-        ok "MONGODB_URI scheme OK and host is non-localhost"
+        ok "MONGODB_URI scheme OK and host is non-loopback"
       fi
       ;;
     *)
@@ -260,9 +292,21 @@ else
   ok "FEATURE_STARS_AUTO_RENEW is not true"
 fi
 
+# --- FEATURE_CLANS: keep false until PR #29 is fixed, reviewed, and merged ---
+if is_truthy "${FEATURE_CLANS-}"; then
+  if [[ "${ALLOW_FEATURE_CLANS:-}" == "1" ]]; then
+    info "FEATURE_CLANS=true allowed via ALLOW_FEATURE_CLANS=1 (only after PR #29 merge)"
+  else
+    fail "FEATURE_CLANS=true is forbidden until PR #29 is fixed/reviewed/merged (or pass ALLOW_FEATURE_CLANS=1)"
+  fi
+else
+  ok "FEATURE_CLANS is not true (launch default false)"
+fi
+
 info "Feature flag reminders (unset → code defaults in featureFlags.js):"
 info "  FEATURE_DISABLE_VIDEO_EARN should be true for soft-launch"
 info "  FEATURE_WEEKLY_LEAGUES / FEATURE_BOSS_EVENTS / FEATURE_STARS_REFUND typically true"
+info "  FEATURE_CLANS should stay false until PR #29 lands"
 
 if [[ "$FAILED" -ne 0 ]]; then
   red "preflight env checks failed"
