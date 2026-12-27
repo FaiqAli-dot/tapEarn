@@ -188,10 +188,9 @@ journalctl -u yorza-api -f
 Manual preflight (same env the unit would see) without sourcing secrets into your login shell:
 
 ```bash
-sudo systemctl set-environment SKIP_HEALTH=1   # optional
-sudo -E systemctl start yorza-api              # ExecStartPre runs preflight
-# or one-shot:
-sudo systemd-run --uid=yorza --property=EnvironmentFile=/etc/yorza/backend.env \
+# --wait returns the script's exit code; --pipe shows its output here.
+sudo systemd-run --wait --pipe --collect --uid=yorza \
+  --property=EnvironmentFile=/etc/yorza/backend.env \
   --property=Environment=NODE_ENV=production \
   --working-directory=/opt/yorza/app \
   /opt/yorza/app/scripts/deploy/preflight.sh
@@ -501,7 +500,7 @@ Values are **recommended production defaults** — not secrets.
 
 | Variable | Prod recommendation | Notes |
 | --- | --- | --- |
-| `ADMIN_PANEL_BOOTSTRAP_USERNAME` | Strong unique; once on empty DB | Omit after seed; preflight rejects placeholders if set |
+| `ADMIN_PANEL_BOOTSTRAP_USERNAME` | Strong unique, ≥12 chars; once on empty DB | Omit after seed; preflight rejects placeholders if set |
 | `ADMIN_PANEL_BOOTSTRAP_PASSWORD` | ≥12 chars, non-placeholder | Same; never in frontend/docs/git |
 
 ### Forbidden in production
@@ -590,7 +589,8 @@ Related tunables (defaults OK): `STARS_REFUND_PROCESSING_STALE_MS`, `SEASON_ROLL
 
    ```bash
    # Load MONGODB_URI from EnvironmentFile / secret store — do NOT paste the URI on the shell line.
-   sudo systemd-run --uid=yorza --property=EnvironmentFile=/etc/yorza/backend.env \
+   sudo systemd-run --wait --pipe --collect --uid=yorza \
+     --property=EnvironmentFile=/etc/yorza/backend.env \
      --working-directory=/opt/yorza/app/backend \
      npm run check-duplicate-wallets
    ```
@@ -634,8 +634,8 @@ privacy - Privacy policy
 ### F. Frontend rebuild + GitHub Pages
 
 1. Confirm workflow `VITE_API_BASE_URL`.
-2. **Before deploy:** record current `gh-pages` orphan commit SHA (`git ls-remote origin gh-pages`).
-3. Push to `main` or `workflow_dispatch` on **current** `main` — workflow_dispatch does **not** rebuild an arbitrary older SHA by itself; to roll back Pages you must re-run a workflow from a commit that still has the good frontend (or force-push a known-good `gh-pages` tree from CI artifacts / recorded SHA).
+2. **Before any merge to `main`:** snapshot `gh-pages` to a rollback branch (commands in the Launch-Morning Extract §0b).
+3. Push to `main` or `workflow_dispatch` on **current** `main` — workflow_dispatch does **not** rebuild an arbitrary older SHA by itself; to roll back Pages you must re-run a workflow from a commit that still has the good frontend (or restore the snapshot branch, Extract §5).
 4. Open the Mini App inside Telegram WebView.
 
 ### G. Post-deploy health + logs
@@ -655,8 +655,8 @@ privacy - Privacy policy
 1. **API (VPS):** checkout last-known-good SHA → `npm ci --omit=dev` → `systemctl restart yorza-api` → healthcheck + `/start`.
 2. **API (Render):** redeploy previous successful deploy.
 3. **Frontend (GitHub Pages):**
-   - You should have recorded the pre-deploy `gh-pages` SHA (§F).
-   - `workflow_dispatch` alone **cannot** target an arbitrary older commit; either re-run the Pages workflow from a good `main` commit (revert/forward-fix on `main`) or restore `gh-pages` from the recorded SHA/artifact under owner control.
+   - Restore the pre-deploy snapshot branch (§F); exact commands are in the Launch-Morning Extract §5.
+   - `workflow_dispatch` alone **cannot** target an arbitrary older commit; either re-run the Pages workflow from a good `main` commit (revert/forward-fix on `main`) or restore the snapshot under owner control.
 4. Feature kill-switches: `FEATURE_BOSS_EVENTS=false`, `FEATURE_WEEKLY_LEAGUES=false`, keep `FEATURE_STARS_AUTO_RENEW=false`, restart.
 5. **Data:** restore from verified encrypted backup using the backup/restore identity; prefer scratch DB first.
 6. Record rollback SHAs (API + `gh-pages`), time (UTC), symptom.
@@ -693,6 +693,7 @@ privacy - Privacy policy
 | --- | --- |
 | [`scripts/deploy/preflight.sh`](../scripts/deploy/preflight.sh) | Requires `NODE_ENV=production`, `TELEGRAM_BOT_TOKEN`, https `FRONTEND_URL`, non-loopback Mongo (incl. `[::1]`), integer Stars amount; hard-fails unsafe flags / auto-renew / clans / polling off |
 | [`scripts/deploy/healthcheck.sh`](../scripts/deploy/healthcheck.sh) | https-only; rejects URL userinfo; requires strict boolean auth fields |
+| [`scripts/deploy/test-preflight.sh`](../scripts/deploy/test-preflight.sh) | Offline negative + happy-path cases for `preflight.sh` |
 | [`scripts/deploy/README.md`](../scripts/deploy/README.md) | Usage |
 
 ---
@@ -713,6 +714,17 @@ Self-contained cutover checklist for tomorrow morning. **Secrets stay as `<OWNER
 | 0.6 | DNS for API hostname (VPS) or Render custom domain (optional) | Owner |
 | 0.7 | Legal/licence + terms already reviewed | Owner / legal |
 
+### 0b. Snapshot Pages BEFORE merging anything to `main` (**owner**)
+
+Every push to `main`, including merging this PR, redeploys Pages and replaces `gh-pages` with a single new commit (`force_orphan`). A recorded SHA alone may not be fetchable afterwards, so keep a branch on it:
+
+```bash
+# Run from a clone with push access. Does not change the live site.
+git fetch origin gh-pages
+git rev-parse FETCH_HEAD    # record this SHA
+git push origin FETCH_HEAD:refs/heads/gh-pages-rollback-20261228
+```
+
 ### 1. Host choice steps
 
 **Path A — VPS (recommended if you want a stable egress IP without Render Dedicated IPs)**
@@ -731,7 +743,7 @@ Self-contained cutover checklist for tomorrow morning. **Secrets stay as `<OWNER
 
 ### 2. Complete production env (`/etc/yorza/backend.env` or Render Environment)
 
-Copy exactly; replace only `<OWNER_FILL>` placeholders. Leave forbidden vars **unset** (do not set them to empty strings if your host treats empty as set — omit the keys).
+Copy exactly; replace only `<OWNER_FILL>` placeholders (`preflight.sh` fails if any remain). Leave forbidden vars **unset** (do not set them to empty strings if your host treats empty as set — omit the keys).
 
 ```env
 NODE_ENV=production
@@ -747,7 +759,7 @@ MONGODB_URI=<OWNER_FILL:atlas_app_readWrite_uri>
 PAYMENT_WEBHOOK_SECRET=<OWNER_FILL:fresh_random>
 ADMIN_TELEGRAM_IDS=<OWNER_FILL:comma_separated_numeric_ids>
 # First boot only — omit after AdminPanelUser exists:
-ADMIN_PANEL_BOOTSTRAP_USERNAME=<OWNER_FILL:strong_unique_username>
+ADMIN_PANEL_BOOTSTRAP_USERNAME=<OWNER_FILL:unique_username_ge_12_chars>
 ADMIN_PANEL_BOOTSTRAP_PASSWORD=<OWNER_FILL:strong_password_ge_12_chars>
 
 # --- Public / product ---
@@ -790,11 +802,43 @@ FEATURE_CLANS=false
 | --- | --- |
 | `VITE_API_BASE_URL` | Set in `.github/workflows/deploy-github-pages.yml` (or workflow `env`) to `https://<PRODUCTION_API_HOST>/api` |
 | Rebuild + redeploy | Push/workflow_dispatch so `gh-pages` publishes the new bundle |
-| Record SHA | `git ls-remote origin gh-pages` **before** cutover for rollback |
+| Snapshot | Do §0b **before** any merge to `main` |
 
 ### 3. systemd + TLS + Mongo pre-cutover
 
-**systemd** — use the unit in Option A §3 (`EnvironmentFile=/etc/yorza/backend.env`, `ExecStartPre=…/preflight.sh`, `ExecStart=/usr/bin/node src/index.js`).
+**systemd** — `/etc/systemd/system/yorza-api.service` (VPS only):
+
+```ini
+[Unit]
+Description=YORZA API + Telegram bot
+After=network.target
+
+[Service]
+Type=simple
+User=yorza
+Group=yorza
+WorkingDirectory=/opt/yorza/app/backend
+EnvironmentFile=/etc/yorza/backend.env
+Environment=NODE_ENV=production
+# Preflight sees the same EnvironmentFile vars via the unit environment.
+ExecStartPre=/opt/yorza/app/scripts/deploy/preflight.sh
+# Wallet check talks to Mongo; keep it on. For emergencies only:
+# Environment=SKIP_WALLET_CHECK=1
+ExecStart=/usr/bin/node src/index.js
+Restart=on-failure
+RestartSec=5
+# One process must own bot polling — do not run a second replica with the same token.
+LimitNOFILE=65535
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now yorza-api
+```
 
 **Caddy** (preferred):
 
@@ -814,7 +858,8 @@ api.example.com {
 3. Pre-cutover duplicate-wallet check (exit 0 required):
 
 ```bash
-sudo systemd-run --uid=yorza --property=EnvironmentFile=/etc/yorza/backend.env \
+sudo systemd-run --wait --pipe --collect --uid=yorza \
+  --property=EnvironmentFile=/etc/yorza/backend.env \
   --working-directory=/opt/yorza/app/backend \
   npm run check-duplicate-wallets
 ```
@@ -825,7 +870,7 @@ sudo systemd-run --uid=yorza --property=EnvironmentFile=/etc/yorza/backend.env \
 
 ```bash
 # Preflight via the same EnvironmentFile the unit uses
-sudo systemd-run --wait --collect --uid=yorza \
+sudo systemd-run --wait --pipe --collect --uid=yorza \
   --property=EnvironmentFile=/etc/yorza/backend.env \
   --property=Environment=NODE_ENV=production \
   --working-directory=/opt/yorza/app \
@@ -839,6 +884,14 @@ sudo systemd-run --wait --collect --uid=yorza \
 # → "status":"ok", auth.botTokenConfigured true, auth.devAuthEnabled false
 ```
 
+**Render** (no systemd). In the service's Render Shell, where the env is already injected, after this PR is on `main`:
+
+```bash
+npm run check-duplicate-wallets   # from the backend root; exit 0 required
+git clone --depth 1 https://github.com/FaiqAli-dot/tapEarn.git /tmp/yorza-preflight
+SKIP_WALLET_CHECK=1 /tmp/yorza-preflight/scripts/deploy/preflight.sh
+```
+
 Also: Telegram `/start` works; **single poller** only (no laptop/`TELEGRAM_BOT_POLLING` second process).
 
 ### 5. Exact rollback
@@ -846,8 +899,16 @@ Also: Telegram `/start` works; **single poller** only (no laptop/`TELEGRAM_BOT_P
 1. **Backend (VPS):**  
    `sudo -u yorza bash -lc 'cd /opt/yorza/app && git fetch && git checkout <LAST_GOOD_SHA> && cd backend && npm ci --omit=dev'`  
    → `sudo systemctl restart yorza-api` → re-run healthcheck + `/start`.
+   `<LAST_GOOD_SHA>` must include `scripts/deploy/` (this PR's merge or later); otherwise `ExecStartPre` cannot find `preflight.sh` and the unit will not start.
 2. **Backend (Render):** Dashboard → redeploy previous successful deploy / prior commit.
-3. **GitHub Pages:** restore from **recorded pre-cutover `gh-pages` SHA** (or re-run Pages workflow from a good `main` commit). `workflow_dispatch` alone cannot target an arbitrary old SHA.
+3. **GitHub Pages (owner; force-pushes `gh-pages` only):** restore the §0b snapshot:
+
+```bash
+git fetch origin gh-pages-rollback-20261228
+git push --force origin FETCH_HEAD:refs/heads/gh-pages
+```
+
+   The next push to `main` overwrites this, so revert the bad commit on `main` as well. The restored bundle calls the API URL it was built with (today `https://yorza.onrender.com/api`), so that API must be running. If you moved to a VPS, stop its bot before restarting Render's: one poller only.
 4. Kill-switches if needed: keep `FEATURE_STARS_AUTO_RENEW=false`, `FEATURE_CLANS=false`; optionally `FEATURE_BOSS_EVENTS=false` / `FEATURE_WEEKLY_LEAGUES=false` + restart.
 5. Data: restore verified encrypted backup via backup/restore user into scratch first.
 
