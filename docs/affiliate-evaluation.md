@@ -250,14 +250,16 @@ All figures below use the same symbols as §3.6–3.7 and the §3.3–3.4 upper-
 | Operator **net** through M3 | `225 − 45` | **180★** |
 | Operator **net** on M1 charge only | `100 × (1 − 0.20)` | **80★** |
 
-`C` is a **monthly flow**. Do **not** mix it with M3-cumulative net without saying so. Two reconciled break-evens:
+`C` is a **monthly flow**, so `N*` is also per month: converters **on top of** the existing referred base. Two reconciled break-evens:
 
 | Framing | Denominator (operator net / converter) | `N* = C / denom` | Meaning |
 | --- | ---: | ---: | --- |
-| **Same-month (strict)** | **80★** (M1 only) | `2848 / 80` = **35.6 ≈ 36** | Incremental **first pays** needed each month to cover that month’s load |
-| **M3-cumulative (horizon match to §3.4)** | **180★** (through M3) | `2848 / 180` = **15.82 ≈ 16** | Incremental converters whose **full M3 operator net** is counted against **one** month’s load (optimistic unit mix; lower bound on `N*`) |
+| **First month only** | **80★** (M1 only) | `2848 / 80` = **35.6 ≈ 36** | Load covered by that month’s incremental first pays alone, before their renewals build up |
+| **Steady state, through M3** | **180★** (`80 × 2.25`) | `2848 / 180` = **15.82 ≈ 16** | With `N*` incremental converters **every** month, the M1, M2 and M3 cohorts together return `180 × N*` each month. Ignores M4+ renewals, so it is not a best case |
 
-Same arithmetic at the §3.6 ×3 cap (`f = 0.65`, `g = 1`): `C = 35600 × 0.65 × 0.20 = 4,628★/mo` → `4628/80 ≈ 58` (M1 framing) or `4628/180 ≈ 26` (M3 framing).
+Cross-check on the base: 356 charges/mo ÷ 3.45 payments per converter ≈ **103** new converters/mo; × `g` 61.3% ≈ **63** referred; × 45★ = **2,848★** = `C`.
+
+Same arithmetic at the §3.6 ×3 cap (`f = 0.65`, `g = 1`): `C = 35600 × 0.65 × 0.20 = 4,628★/mo` → `4628/80 ≈ 58` (first month only) or `4628/180 ≈ 26` (steady state).
 
 If StarRef mostly re-labels traffic that would have converted on `ref_` anyway, **incrementality ≈ 0** and the entire `C` is pure margin giveaway (no break-even `N*` helps).
 
@@ -413,7 +415,7 @@ Signup `ref_` (if Option 2/3), velocity 3/hr 10/day, YP milestones 500/1,500/3,0
 - **`Payment.confirmedAt`**: set when YORZA handles Telegram `successful_payment` — **webhook/confirm time**, not the user’s tap time in Telegram UI and not StarRef import time.
 - **StarRef attribution** is **not known server-side at confirm** today (no StarRef fields in repo). `AffiliateInfo` may appear on later star-transaction fetches — **observation**, not a synchronous stamp inside `confirmStarsPayment`.
 - Therefore **`affiliateRail=STARREF` must not be required at confirm time.** Use:
-  - **`CUTOVER_AT`** + “native flag on ⇒ never create PENDING,” and
+  - **`CUTOVER_AT`** + “native flag on ⇒ never create PENDING, **except under the Z4 grace predicate**,” and
   - optional **async** `starrefCommissionObserved` when/if Bot API books are polled.
 
 #### Z2 — Correct cutover order (replaces drain-before-freeze)
@@ -594,7 +596,7 @@ Payment.find({
 // NOTE: does NOT filter refundStatus — refund-requested rows still appear
 ```
 
-At **T2**, freeze `snapshotIds =` that query’s `_id` list (and optionally re-check `refundStatus`).
+At **T2**, freeze that query’s `_id` list as **Snapshot A** (and optionally re-check `refundStatus`); freeze open pre-cutover invoices as **Snapshot B** (§4.3 Z2). `PENDING` shares created under Z4 are appended as **A′**.
 
 #### A) Collections / fields
 
@@ -629,7 +631,7 @@ At **T2**, freeze `snapshotIds =` that query’s `_id` list (and optionally re-c
 | Fact | Disposition |
 | --- | --- |
 | Field lives on `User` for **TON testnet router** first-commission locks (`tonPaymentService.js`) **[CODE]** | **Not** part of Stars `PENDING` share rows |
-| Open Stars invoice (`Payment` not yet CONFIRMED) | Not PENDING yet; after T2, confirm must **not** create PENDING (native flag). No TON share owed |
+| Open Stars invoice (`Payment` not yet CONFIRMED) | No share yet. `createdAt < CUTOVER_AT`: in Snapshot B, and a first-charge confirm inside `GRACE_WINDOW` **does** create a TON `PENDING` share under Z4 (wallet permitting); after the window it goes to G1. `createdAt ≥ CUTOVER_AT`: **never** creates `PENDING`; no TON share owed |
 | Open TON-router intent with lock set | Out of scope for Stars affiliate cutover; clear/expire locks via existing TON tooling if testnet still used; do not treat as Stars drain |
 
 ##### D2 — `PENDING` still inside 21-day hold
@@ -731,8 +733,8 @@ Native StarRef **removes operator treasury referral TON payouts** and the public
 
 | Flag | Default | Role |
 | --- | --- | --- |
-| `FEATURE_NATIVE_STARS_AFFILIATE` | `false` until T2 | Freeze new PENDING; part of atomic cutover |
-| `FEATURE_LEGACY_TON_REFERRAL_SETTLE` | `true` until snapshot drained | Admin settle for **snapshot only** |
+| `FEATURE_NATIVE_STARS_AFFILIATE` | `false` until T2 | Freeze new PENDING except Z4 grace; part of atomic cutover |
+| `FEATURE_LEGACY_TON_REFERRAL_SETTLE` | `true` until A ∪ A′ drained **and** Z4 grace closed | Admin settle for **Snapshot A ∪ A′ only** |
 
 ### 6.2 PR sequence (matches Z2 — not drain-first)
 
@@ -747,7 +749,7 @@ Native StarRef **removes operator treasury referral TON payouts** and the public
 
 ```text
 listPendingStarsReferralShares.js      # + refundStatus, holdEndsAt
-freezeCutoverSnapshot.js               # write snapshotIds at T2
+freezeCutoverSnapshot.js               # write Snapshots A and B at T2; A′ appended during Z4 grace
 assertSnapshotDrained.js
 reportG1GrandfatherCohort.js
 reportWalletMissConsumed.js            # D5
