@@ -3,7 +3,7 @@
 **Status:** Evaluation only — **no implementation** without explicit owner approval after reading this document.  
 **Branch base:** `main` @ `81cbc2c` (Phase 0 #23, Phase 1 #24, Phase 2 #25).  
 **Scope of this PR:** this file only (`docs/affiliate-evaluation.md`).  
-**Revision 3:** Owner re-review of `577df27` — cutover reorder, grandfathering policy, drain dispositions, economics/`f` bounds, duration-raise semantics, recommendation aligned to **20% × 3 months**.
+**Revision 4:** Late-webhook grace rule at `CUTOVER_AT` (§4.3 Z4) + reconciled §3.5 CAC arithmetic. Prior r3: cutover reorder, grandfathering, drain dispositions, `f` bounds, prospective duration raises, recommendation **20% × 3 months**.
 
 ---
 
@@ -231,11 +231,35 @@ Native can beat a wallet-gated 50★ promise **in theory** for well-attributed c
 
 #### CAC / incrementality break-even **[MODELED]**
 
-Extra monthly commission cost ≈ `35600 × f × r` Stars.  
-Break-even if incremental referred converters (and their retained renewals) produce **≥ that cost** in net operator Stars after commission.
+All figures below use the same symbols as §3.6–3.7 and the §3.3–3.4 upper-bound retention weights.
 
-Example at **20%×3**, balanced `f≈0.40`: cost ≈ **2,848★/mo** (~$37 @ $0.013).  
-At ~80★ net per attributed converter by M3 (operator keeps ~180 of 225 gross expected — §3.5 old table), need on the order of **~16 incremental M3-attributed converters/mo** to cover that load — rough; use for direction only. If StarRef mostly re-labels traffic that would have converted on `ref_` anyway, incrementality ≈ 0 and the cost is pure margin giveaway.
+| Symbol | Definition | Example @ **20% × 3**, `f = 0.40` |
+| --- | --- | ---: |
+| `G` | Monthly renewing gross = `356 × 100` | **35,600★** |
+| `r` | StarRef commission rate | **0.20** |
+| `f` | Share of that month’s charges still in-window (§3.6) | **0.40** (≈ `g ≈ 61%` new subs StarRef-referred) |
+| `C` | Monthly affiliate commission load = `G × f × r` | `35600 × 0.40 × 0.20` = **2,848★/mo** (~**$37.02** @ $0.013) |
+| Cross-check | §3.6 net at this mix = `G − C` | `35600 − 2848` = **32,752★** (matches §3.6 / §3.7 tables) |
+
+**Per incremental StarRef-attributed converter** (upper bound: join ≈ first pay; §3.3 weights through M3):
+
+| Line | Formula | Stars |
+| --- | --- | ---: |
+| In-window **gross** through M3 | `100 × 2.25` | **225★** |
+| Affiliate **share** @ 20% | `225 × 0.20` | **45★** |
+| Operator **net** through M3 | `225 − 45` | **180★** |
+| Operator **net** on M1 charge only | `100 × (1 − 0.20)` | **80★** |
+
+`C` is a **monthly flow**. Do **not** mix it with M3-cumulative net without saying so. Two reconciled break-evens:
+
+| Framing | Denominator (operator net / converter) | `N* = C / denom` | Meaning |
+| --- | ---: | ---: | --- |
+| **Same-month (strict)** | **80★** (M1 only) | `2848 / 80` = **35.6 ≈ 36** | Incremental **first pays** needed each month to cover that month’s load |
+| **M3-cumulative (horizon match to §3.4)** | **180★** (through M3) | `2848 / 180` = **15.82 ≈ 16** | Incremental converters whose **full M3 operator net** is counted against **one** month’s load (optimistic unit mix; lower bound on `N*`) |
+
+Same arithmetic at the §3.6 ×3 cap (`f = 0.65`, `g = 1`): `C = 35600 × 0.65 × 0.20 = 4,628★/mo` → `4628/80 ≈ 58` (M1 framing) or `4628/180 ≈ 26` (M3 framing).
+
+If StarRef mostly re-labels traffic that would have converted on `ref_` anyway, **incrementality ≈ 0** and the entire `C` is pure margin giveaway (no break-even `N*` helps).
 
 ### 3.6 Impact on ~356 renewing-subscribers / month **[MODELED — corrected bounds]**
 
@@ -412,17 +436,55 @@ T1  Enable Telegram StarRef program in client UI at approved % / duration
 
 T2  Atomic CUTOVER_AT moment (single release / ops switch):
       - FEATURE_NATIVE_STARS_AFFILIATE=true   // freeze NEW Pending
+        except late-webhook grace (Z4)
       - Flip Invite CTA + Terms/Privacy to StarRef money rules
-      - Snapshot pre-cutover PENDING set: confirmedAt < CUTOVER_AT
-        (or status PENDING at T2 — freeze set membership by paymentId list)
+      - Snapshot A: referrer-share PENDING with confirmedAt < CUTOVER_AT
+        (freeze membership by paymentId list)
+      - Snapshot B (open invoices): STARS_SUBSCRIPTION rows with
+        createdAt < CUTOVER_AT AND status not yet CONFIRMED/REFUNDED
+        (candidates for Z4 grace)
 
-T3  Drain the T2 snapshot only (legacy settle remains on)
-      - New confirms after T2 must not enter the snapshot
-      - Goal: snapshot count → 0 (live PENDING count may briefly include
-        only snapshot rows; never wait for “global 0” before T2)
+T3  Drain Snapshot A ∪ grace-appended PENDING from Z4 (legacy settle on)
+      - Invoices created at/after CUTOVER_AT must not create TON PENDING
+      - Goal: combined snapshot count → 0
 
-T4  After snapshot empty: retire payouts tab / public feed / settle routes
+T4  After snapshots empty + Z4 grace window closed: retire payouts tab /
+    public feed / settle routes
 ```
+
+#### Z4 — Late-webhook grace rule (in-flight checkouts)
+
+**Problem:** A user can open / pay a Stars invoice **before** `CUTOVER_AT` while Telegram’s `successful_payment` webhook (and thus `Payment.confirmedAt`) arrives **after** `CUTOVER_AT`. A naive “`confirmedAt ≥ CUTOVER_AT` ⇒ never create TON PENDING” rule **zero-pays** that referrer. Blindly always creating PENDING on every post-cutover webhook **double-pays** if the same charge also earns StarRef (Option 3/4) or if a **post-cutover** invoice is misclassified.
+
+**Anchor on invoice creation, not webhook time** **[CODE]:** `Payment.create` runs when the Stars invoice is issued (`starsPaymentService`); `confirmedAt` is stamped only when `successful_payment` is handled.
+
+**Grace predicate (all must hold):**
+
+```text
+GRACE_WINDOW = 24 hours after CUTOVER_AT   // ops-tunable; document the chosen value
+
+Allow applyFirstMonthReferralShare (TON rail) on confirm IFF:
+  1. invoice Payment.createdAt < CUTOVER_AT
+  2. invoice was still open at cutover (not already CONFIRMED / REFUNDED)
+  3. this confirm is the first-charge path (not a renewal row)
+  4. confirmedAt ∈ [CUTOVER_AT, CUTOVER_AT + GRACE_WINDOW]
+  5. starrefCommissionObserved != true for this telegramPaymentChargeId
+  6. FEATURE_LEGACY_TON_REFERRAL_SETTLE remains true
+```
+
+**Effects:**
+
+| Outcome | Rule |
+| --- | --- |
+| Grace fires + wallet OK | Create `referrerShareStatus=PENDING` as today; **append** `paymentId` to drain Snapshot A′ (grace-append). Settle via legacy path. |
+| Grace fires + no wallet | Same as today: share `NONE`, `tonFirstCommissionConsumed` set — **not** G1 (pre-cutover terms already said no wallet ⇒ no payout). |
+| Invoice `createdAt ≥ CUTOVER_AT` | **Never** TON PENDING, even inside the wall-clock grace window. |
+| Webhook after `CUTOVER_AT + GRACE_WINDOW` on a pre-cutover invoice | **No** TON PENDING. Classify under **G1** (or ops exception commute) — do not silently extend grace. |
+| Double-pay guard | If `starrefCommissionObserved` for the charge id → skip TON share even if grace predicate matches (Option 3/4). Under Option 2 this should be rare for `ref_`-invoice traffic. |
+
+**Open-invoice freeze at T2:** export Snapshot B (`createdAt < CUTOVER_AT`, not yet confirmed). Every B row must end as: confirmed under Z4 (possibly PENDING→drain), abandoned/expired, refunded, or explicitly G1/ops-closed after grace expiry. Do not retire legacy settle until B is empty **and** grace window has elapsed.
+
+**Does not apply to:** renewals; users with no pre-cutover invoice; StarRef-only first starts with no YORZA invoice row from before cutover.
 
 #### G — Grandfathering policy (named explicitly — not a zero-pay “invariant”)
 
@@ -432,11 +494,15 @@ Definition:
 
 ```text
 User U has referrerId set via ref_ BEFORE CUTOVER_AT
-AND U’s first CONFIRMED STARS_SUBSCRIPTION has confirmedAt ≥ CUTOVER_AT
+AND U’s first CONFIRMED STARS_SUBSCRIPTION is NOT grace-eligible under Z4
+    (no open pre-cutover invoice, OR webhook after CUTOVER_AT + GRACE_WINDOW)
+AND confirmedAt ≥ CUTOVER_AT
 AND native flag prevented PENDING
 AND U was not StarRef-attributed at first start
 → Referrer R receives $0 Stars commission and $0 TON share for that first pay
    while pre-cutover marketing/Terms promised 50★ (wallet-gated).
+
+Z4 grace successes are NOT G1 — they create TON PENDING and enter the drain snapshot.
 ```
 
 This is **allowed by “active rules at confirm time”** if we naively say rail=NONE — and that is exactly the problem. It is a **grandfathering policy decision**, not an invariant success.
@@ -456,39 +522,45 @@ G1_estimate ≈ count Users with
   referrerId != null
   AND tonFirstCommissionConsumed == false
   AND createdAt / referral joinedAt < CUTOVER_AT
-  AND (no CONFIRMED STARS_SUBSCRIPTION yet
-       OR only unconfirmed invoices)
+  AND (no CONFIRMED STARS_SUBSCRIPTION yet)
+  AND (no open pre-cutover invoice in Snapshot B)
+      // Snapshot B rows are Z4 candidates — exclude from G1 until grace ends
 ```
 
-Export before cutover. Owner picks G1-A/B/C with that count in hand.
+Export before cutover. After grace window, any remaining unpaid Snapshot B / late-webhook misses fold into G1 (or ops commute). Owner picks G1-A/B/C with that count in hand.
 
 #### Z1 — Rail consistency (post-fix; no confirm-time STARREF stamp)
 
 ```text
 For each CONFIRMED STARS_SUBSCRIPTION Payment P:
 
-  If P in pre-CUTOVER_AT snapshot / confirmedAt < CUTOVER_AT (webhook time):
+  If confirmedAt < CUTOVER_AT
+     OR Z4 grace predicate matched (invoice createdAt < CUTOVER_AT, etc.):
       referrerShareStatus ∈ {PENDING, SETTLED, VOIDED, NONE}
       // NONE includes wallet-miss consumed — see drain dispositions
-      never expect Telegram StarRef for that historical first-month TON design
+      TON-manual first-month design; drain via Snapshot A / A′
 
-  If confirmedAt ≥ CUTOVER_AT (webhook time):
+  Else (post-cutover invoice, or late webhook after grace expiry):
       referrerShareStars == 0 AND referrerShareStatus == NONE
       // Telegram may pay StarRef out-of-band if first start was StarRef
       // Optional later: starrefCommissionObserved from books (async)
+      // May fall into G1 if ref_ was promised pre-cutover
 
   Forbidden: PENDING/SETTLED TON share on a charge that also has
              starrefCommissionObserved == true   // Option 3/4 guard
 ```
 
-#### Z3 — Boundary uses webhook time + snapshot IDs
+#### Z3 — Boundary uses invoice time + snapshot IDs (webhook time is not enough)
 
-Do not pretend `confirmedAt` is purchase time. For drain membership, prefer **frozen paymentId list at T2** over living queries that race with webhooks.
+- Do not pretend `confirmedAt` is purchase time.
+- **Money-rail boundary for new TON shares:** `Payment.createdAt` (invoice issue) vs `CUTOVER_AT`, plus Z4 grace.
+- **Drain membership:** frozen Snapshot A at T2, plus Z4 grace-appends; not a living `confirmedAt < CUTOVER_AT`-only query that misses late webhooks.
 
 #### R — Rollback double-pay
 
 ```text
-R1  Post-CUTOVER_AT charges never gain TON PENDING even if native flag flips off
+R1  Invoices with createdAt ≥ CUTOVER_AT never gain TON PENDING on rollback
+    (Z4 grace does not apply to post-cutover invoices)
 R2  applyFirstMonthReferralShare blocked if starrefCommissionObserved
 R3  Telegram terminate ≠ permission to mint TON for StarRef-era users
 R4  Idempotent on telegramPaymentChargeId [CODE]
@@ -497,11 +569,14 @@ R4  Idempotent on telegramPaymentChargeId [CODE]
 #### State machine (share status)
 
 ```text
-Pre-cutover first confirm + wallet OK:  NONE → PENDING → SETTLED
-                                         PENDING → VOIDED (refund execute)
-Pre-cutover + no wallet:               NONE (consumed flag set)
-Post-cutover:                          NONE only (no new PENDING)
-Rollback cannot move post-cutover NONE → PENDING
+Pre-cutover confirm (or Z4 grace) + wallet OK:
+    NONE → PENDING → SETTLED
+           PENDING → VOIDED (refund execute)
+Pre-cutover / Z4 + no wallet:     NONE (consumed flag set)
+Post-cutover invoice:             NONE only (no new PENDING)
+Webhook after grace on old invoice without Z4 success:
+    NONE (may be G1 policy commute — not automatic PENDING)
+Rollback cannot move post-cutover-invoice NONE → PENDING
 ```
 
 ---
@@ -603,15 +678,16 @@ AND no Payment with referrerShareStatus ∈ {PENDING, SETTLED}
 
 See §4.3 G — separate from PENDING drain; may need commute budget even when PENDING count is 0.
 
-#### E) Drain runbook (aligned to Z2)
+#### E) Drain runbook (aligned to Z2 + Z4)
 
 1. T1 enable StarRef (Option 2 OK).  
-2. T2 atomic flag+CTA+Terms; **freeze snapshotIds**.  
-3. Partition snapshot: payable / in-hold / refund-pending / settle-early overrides.  
-4. Settle or VOID each snapshot id; never add post-T2 payments to snapshot.  
-5. Assert `Payment.count({_id:{$in:snapshotIds}, referrerShareStatus:'PENDING'})===0`.  
-6. Export D4/D5/G1 reports for owner sign-off.  
-7. Retire legacy settle UI when snapshot empty + G1 policy executed.
+2. T2 atomic flag+CTA+Terms; **freeze Snapshot A** (PENDING) + **Snapshot B** (open pre-cutover invoices).  
+3. During `GRACE_WINDOW`, confirm Z4 webhooks; append any new TON PENDING ids to Snapshot A′.  
+4. Partition A ∪ A′: payable / in-hold / refund-pending / settle-early overrides.  
+5. Settle or VOID each snapshot id; never add **post-cutover invoices** (`createdAt ≥ CUTOVER_AT`).  
+6. After grace ends: close leftover Snapshot B (expire / G1 / ops); assert no PENDING in A ∪ A′.  
+7. Export D4/D5/G1 reports for owner sign-off.  
+8. Retire legacy settle UI when snapshots empty + grace closed + G1 policy executed.
 
 ---
 
@@ -680,22 +756,26 @@ reportSettledThenRefunded.js           # D4
 
 ### 6.4 Tests
 
-- Flag on ⇒ no new PENDING.  
-- Snapshot membership immutable to post-T2 confirms.  
-- Rollback cannot PENDING post-`CUTOVER_AT` charges.  
+- Flag on ⇒ no new PENDING for invoices with `createdAt ≥ CUTOVER_AT`.  
+- Z4: pre-cutover open invoice + webhook inside grace ⇒ PENDING allowed and grace-appended.  
+- Z4: webhook after grace on pre-cutover invoice ⇒ no PENDING (G1 path).  
+- Snapshot A membership + grace-appends only; post-cutover invoices excluded.  
+- Rollback cannot PENDING post-cutover-invoice charges.  
 - Option 2: StarRef enabled + flag off does not create double PENDING+StarRef for disjoint starts.  
-- Milestones/velocity regression on `ref_`.
+- Milestones/velocity regression on `ref_`.  
+- §3.5 CAC identities: `C = G×f×r`, `G−C` matches §3.6 net cell, `2848/80` and `2848/180` break-evens.
 
 ### 6.5 Manual checklist (owner)
 
 - [ ] Approve **20% × 3** (or 20%×1 if auto-renew ≤1–2 cycles)  
 - [ ] Pick dual-link option (default 2) + G1 grandfathering policy  
+- [ ] Set `GRACE_WINDOW` (default 24h) for Z4 late webhooks  
 - [ ] Counsel: VARA reduced/shifted (§5)  
 - [ ] Fill operator placeholders  
-- [ ] T1 enable StarRef → T2 atomic flag/CTA/Terms + freeze snapshot → T3 drain  
-- [ ] Sign off D3/D4/D5/G1 reports  
+- [ ] T1 enable StarRef → T2 atomic flag/CTA/Terms + freeze A/B → Z4 grace → T3 drain  
+- [ ] Sign off D3/D4/D5/G1 reports (G1 after grace)  
 - [ ] Verify no double-pay (esp. if experimenting with Option 3)  
-- [ ] Retire public treasury feed when snapshot done  
+- [ ] Retire public treasury feed when snapshots done + grace closed  
 
 ### 6.6 Rollback
 
