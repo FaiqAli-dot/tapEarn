@@ -31,8 +31,7 @@ import {
   validateTapRate,
   recordTapActivity,
   MAX_TAPS_PER_REQUEST,
-  MAX_TAPS_PER_MINUTE,
-  MIN_TAP_INTERVAL_MS
+  MAX_TAPS_PER_MINUTE
 } from '../src/services/clickService.js';
 import User from '../src/models/User.js';
 import Season from '../src/models/Season.js';
@@ -134,56 +133,32 @@ describe('QA taps — batch abuse & rate/energy gates', () => {
     assert.equal(zero.body.pointsEarned, 0);
   });
 
-  it('TODO(QA-FINDING-P1-TAPCOUNT-VALIDATION): non-integer tapCount lacks strict route validation', async () => {
+  it('rejects non-integer tapCount with HTTP 400 (QA-FINDING-P1/P2-TAPCOUNT resolved)', async () => {
     await createUser('tap-nan', { energy: 100, totalTaps: 0, lastActive: new Date() });
 
-    // Current guard: `tapCount === undefined || tapCount < 0` only.
-    // Expected: reject unless Number.isInteger(tapCount) && tapCount >= 0.
-
-    // Boolean true coerces via Math.min(true, budget) → 1 tap (CURRENT leak surface).
-    const boolRes = await request(app)
-      .post('/api/users/sync-taps')
-      .set(auth('tap-nan'))
-      .send({ tapCount: true });
-    if (boolRes.status === 200) {
-      // Document current coercion; fix should make this 400.
-      assert.equal(boolRes.body.syncedTaps, 1);
-      await User.updateOne(
-        { telegramId: 'tap-nan' },
-        { $set: { totalTaps: 0, energy: 100, lastActive: new Date() } }
-      );
-      resetTapRateLimits();
-    }
-
-    for (const body of [{ tapCount: 'NaN' }, { tapCount: null }, { tapCount: {} }]) {
+    // Strict: Number.isInteger(tapCount) && tapCount >= 0 at route + processTapBatch/validateTapRate.
+    const invalidPayloads = [true, '50', [50], 3.9, null, {}];
+    for (const tapCount of invalidPayloads) {
       const res = await request(app)
         .post('/api/users/sync-taps')
         .set(auth('tap-nan'))
-        .send(body);
-      assert.notEqual(res.status, 200, `unexpected success for ${JSON.stringify(body)}`);
+        .send({ tapCount });
+      assert.equal(
+        res.status,
+        400,
+        `expected 400 for tapCount=${JSON.stringify(tapCount)}, got ${res.status}`
+      );
+      await assert.rejects(
+        () => processTapBatch('tap-nan', tapCount),
+        /Invalid tap count|Valid tap count/i
+      );
+      const rate = validateTapRate('tap-nan', tapCount);
+      assert.equal(rate.ok, false);
+      assert.equal(rate.allowedTaps, 0);
     }
 
     const user = await User.findOne({ telegramId: 'tap-nan' });
     assert.equal(user.totalTaps, 0);
-  });
-
-  it('TODO(QA-FINDING-P2-TAPCOUNT-FLOAT): float tapCount is not integer-clamped at HTTP', async () => {
-    await createUser('tap-float', { energy: 100, tapPower: 1, totalTaps: 0, lastActive: new Date() });
-
-    const floatRes = await request(app)
-      .post('/api/users/sync-taps')
-      .set(auth('tap-float'))
-      .send({ tapCount: 3.9 });
-
-    // Current: 3.9 passes `tapCount < 0` and reaches processTapBatch.
-    // Assert no runaway over-credit; prefer Number.isInteger rejection (400).
-    if (floatRes.status === 200) {
-      const user = await User.findOne({ telegramId: 'tap-float' });
-      assert.ok(user.totalTaps <= 4);
-      assert.ok(user.totalTaps >= 3);
-    } else {
-      assert.equal(floatRes.status, 400);
-    }
   });
 
   it('enforces per-minute tap budget (MAX_TAPS_PER_MINUTE) and clamps remaining', async () => {
@@ -216,11 +191,10 @@ describe('QA taps — batch abuse & rate/energy gates', () => {
     assert.equal(capped.syncedTaps, 7);
   });
 
-  it('TODO(QA-FINDING-P3-MIN-TAP-INTERVAL): MIN_TAP_INTERVAL_MS is exported but never enforced', () => {
-    assert.equal(MIN_TAP_INTERVAL_MS, 50);
-    // Current: no call sites enforce inter-tap spacing (only per-minute budget).
-    // Rapid successive processSingleTap calls are allowed until minute budget.
-    assert.ok(typeof MIN_TAP_INTERVAL_MS === 'number');
+  it('MIN_TAP_INTERVAL_MS removed; per-request/per-minute budgets remain (QA-FINDING-P3-MIN-TAP-INTERVAL)', () => {
+    // Dead unused constant deleted — rate limiting is MAX_TAPS_PER_REQUEST + MAX_TAPS_PER_MINUTE.
+    assert.equal(MAX_TAPS_PER_REQUEST, 100);
+    assert.equal(MAX_TAPS_PER_MINUTE, 600);
   });
 
   it('single-tap referenceId replay is idempotent for YP (tap-{totalTaps})', async () => {
