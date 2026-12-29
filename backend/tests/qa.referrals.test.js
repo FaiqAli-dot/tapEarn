@@ -70,6 +70,10 @@ before(async () => {
 
   memoryServer = await MongoMemoryServer.create();
   await mongoose.connect(memoryServer.getUri('qa-referrals'));
+  // autoIndex builds run in the background after connect. The wallet-reuse
+  // case below expects a duplicate to be rejected, so wait until the unique
+  // index exists before any test writes users.
+  await User.init();
   app = createApp();
 });
 
