@@ -91,8 +91,10 @@ export function normalizeReferralCode(startParam) {
   if (!startParam || typeof startParam !== 'string') return null;
   const trimmed = startParam.trim();
   if (!trimmed) return null;
+  // Uppercase so referral lookup/binding is case-insensitive (codes are stored uppercase).
   if (trimmed.startsWith('ref_')) {
-    return trimmed.slice(4) || null;
+    const code = trimmed.slice(4);
+    return code ? code.toUpperCase() : null;
   }
-  return trimmed;
+  return trimmed.toUpperCase();
 }
