@@ -324,6 +324,10 @@ export async function createClan(userId, payload = {}) {
   const isMember = isSubscriptionActive(user);
   const creationCost = isMember ? 0 : CLAN_CREATE_YP_COST;
 
+  // Charge attempt id — used for idempotent pre-clan refunds if create fails
+  // before a clan _id exists. Deduction itself is a conditional atomic $inc.
+  const chargeAttemptId = crypto.randomUUID();
+
   let charged = null;
   if (creationCost > 0) {
     charged = await User.findOneAndUpdate(
@@ -340,6 +344,7 @@ export async function createClan(userId, payload = {}) {
       { new: true }
     );
     if (!charged) {
+      // No clan / membership / ledger charge — deduction lost the race or insufficient.
       const fresh = await User.findOne({ telegramId: String(userId) });
       assertLeaveCooldownClear(fresh);
       throw httpError(
@@ -357,9 +362,33 @@ export async function createClan(userId, payload = {}) {
     inviteCode = generateInviteCode();
   }
 
-  async function refundCreationCost() {
+  /**
+   * Refund exactly once after a failed create. Ledger row claims the refund
+   * (unique referenceId); concurrent/retry callers no-op on duplicate key.
+   */
+  async function refundCreationCost(refundReferenceId) {
     if (creationCost <= 0) return;
-    await User.updateOne({ telegramId: String(userId) }, { $inc: { points: creationCost } });
+    const referenceId = String(refundReferenceId || `clan-create-refund-${chargeAttemptId}`);
+    try {
+      await PointTransaction.create({
+        userId: String(userId),
+        amount: creationCost,
+        type: 'CLAN_CREATE_REFUND',
+        referenceId,
+        description: `Clan creation cost refund ([${tag}])`,
+        seasonScoreApplied: true,
+        seasonScoreAmount: 0
+      });
+    } catch (err) {
+      if (err?.code === 11000) {
+        return; // already refunded
+      }
+      throw err;
+    }
+    await User.updateOne(
+      { telegramId: String(userId) },
+      { $inc: { points: creationCost } }
+    );
   }
 
   let clan;
@@ -379,7 +408,7 @@ export async function createClan(userId, payload = {}) {
       leaderUserId: String(userId)
     });
   } catch (err) {
-    await refundCreationCost();
+    await refundCreationCost(`clan-create-refund-${chargeAttemptId}`);
     if (err?.code === 11000) {
       throw httpError('Clan tag already taken', 409, 'TAG_TAKEN');
     }
@@ -396,7 +425,7 @@ export async function createClan(userId, payload = {}) {
     });
   } catch (err) {
     await Clan.deleteOne({ _id: clan._id });
-    await refundCreationCost();
+    await refundCreationCost(`clan-create-refund-${clan._id}`);
     if (err?.code === 11000) {
       throw httpError('Already in a clan', 409, 'ALREADY_IN_CLAN');
     }

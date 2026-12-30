@@ -106,8 +106,8 @@ export async function awardPoints(userId, amount, type, options = {}) {
     }
   }
 
-  const user = await User.findOne({ telegramId: userId });
-  if (!user) {
+  const userExists = await User.exists({ telegramId: userId });
+  if (!userExists) {
     throw new Error('User not found');
   }
 
@@ -139,23 +139,34 @@ export async function awardPoints(userId, amount, type, options = {}) {
           // leave for later replay
         }
       }
+      const fresh = await User.findOne({ telegramId: userId }).select('points');
       return {
         duplicate: true,
-        points: user.points,
+        points: fresh?.points ?? 0,
         transaction: existing ? await PointTransaction.findById(existing._id) : existing
       };
     }
     throw error;
   }
 
-  user.points += amount;
-  user.totalPointsEarned += amount;
-
+  // Atomic balance write — never read-modify-write/save. Concurrent $inc
+  // deductions (e.g. CLAN_CREATE_COST) must not be overwritten by a stale save.
+  const inc = {
+    points: amount,
+    totalPointsEarned: amount
+  };
   if (type === 'REFERRAL') {
-    user.referralEarnings += amount;
+    inc.referralEarnings = amount;
   }
 
-  await user.save();
+  const updated = await User.findOneAndUpdate(
+    { telegramId: userId },
+    { $inc: inc },
+    { new: true }
+  );
+  if (!updated) {
+    throw new Error('User not found');
+  }
 
   try {
     await applySeasonScoreForTransaction(
@@ -175,7 +186,7 @@ export async function awardPoints(userId, amount, type, options = {}) {
 
   return {
     duplicate: false,
-    points: user.points,
+    points: updated.points,
     transaction: await PointTransaction.findById(transaction._id),
     milestones
   };

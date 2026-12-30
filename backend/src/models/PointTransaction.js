@@ -16,7 +16,8 @@ export const POINT_TYPES = [
   'SEASON_REWARD',
   'BOSS_REWARD',
   'CLAN_QUEST_REWARD',
-  'CLAN_CREATE_COST'
+  'CLAN_CREATE_COST',
+  'CLAN_CREATE_REFUND'
 ];
 
 const pointTransactionSchema = new mongoose.Schema({

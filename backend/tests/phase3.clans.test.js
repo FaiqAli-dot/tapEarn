@@ -918,5 +918,119 @@ describe('HTTP surfaces', () => {
     assert.ok(tx);
     assert.equal(tx.amount, -CLAN_CREATE_YP_COST);
   });
+
+  it('refunds create cost exactly once when clan insert fails after debit', async () => {
+    await createUser('refund-1', { points: CLAN_CREATE_YP_COST });
+    await createUser('refund-holder', { points: CLAN_CREATE_YP_COST });
+    await createClan('refund-holder', { name: 'Taken Tag', tag: 'TFAL' });
+
+    await assert.rejects(
+      () => createClan('refund-1', { name: 'Dup Tag', tag: 'TFAL' }),
+      (err) => err.code === 'TAG_TAKEN' || err.status === 409
+    );
+
+    const after = await User.findOne({ telegramId: 'refund-1' });
+    assert.equal(after.points, CLAN_CREATE_YP_COST);
+
+    const refunds = await PointTransaction.find({
+      userId: 'refund-1',
+      type: 'CLAN_CREATE_REFUND'
+    });
+    assert.equal(refunds.length, 1);
+    assert.equal(refunds[0].amount, CLAN_CREATE_YP_COST);
+
+    const charges = await PointTransaction.find({
+      userId: 'refund-1',
+      type: 'CLAN_CREATE_COST'
+    });
+    assert.equal(charges.length, 0);
+
+    assert.equal(await Clan.countDocuments({ tag: 'TFAL' }), 1);
+    assert.equal(await ClanMember.countDocuments({ userId: 'refund-1' }), 0);
+  });
+
+  it('does not credit back CLAN_CREATE_COST when a tap award races create', async () => {
+    // Reproduce: awardPoints loads user.points, createClan atomically deducts,
+    // then a stale user.save() from awardPoints overwrites the deduction.
+    // Gate after the tap ledger insert and before the balance write (no sleeps).
+    const tapAmount = 50;
+    const startPoints = CLAN_CREATE_YP_COST;
+    await createUser('race-cost-1', { points: startPoints });
+
+    let releaseAwardBalanceWrite;
+    const awardBalanceGate = new Promise((resolve) => {
+      releaseAwardBalanceWrite = resolve;
+    });
+    let signalTapLedgerWritten;
+    const tapLedgerWritten = new Promise((resolve) => {
+      signalTapLedgerWritten = resolve;
+    });
+
+    const originalCreate = PointTransaction.create.bind(PointTransaction);
+    PointTransaction.create = async function patchedCreate(doc, ...rest) {
+      const createdTx = await originalCreate(doc, ...rest);
+      if (
+        doc &&
+        doc.type === 'CLICK' &&
+        doc.referenceId === 'race-cost-tap-1' &&
+        String(doc.userId) === 'race-cost-1'
+      ) {
+        signalTapLedgerWritten();
+        await awardBalanceGate;
+      }
+      return createdTx;
+    };
+
+    try {
+      const awardPromise = awardPoints('race-cost-1', tapAmount, 'CLICK', {
+        referenceId: 'race-cost-tap-1',
+        description: 'in-flight tap during clan create',
+        source: POINT_SOURCES.TAP || 'TAP'
+      });
+
+      await tapLedgerWritten;
+
+      const created = await createClan('race-cost-1', {
+        name: 'Race Cost',
+        tag: 'RACE'
+      });
+      assert.equal(created.creationCost, CLAN_CREATE_YP_COST);
+
+      releaseAwardBalanceWrite();
+      const awardResult = await awardPromise;
+      assert.equal(awardResult.duplicate, false);
+
+      const after = await User.findOne({ telegramId: 'race-cost-1' });
+      // Expected: start - createCost + tap. Bug on b14ffd8: start + tap (cost wiped).
+      assert.equal(
+        after.points,
+        startPoints - CLAN_CREATE_YP_COST + tapAmount,
+        'clan create cost must survive concurrent awardPoints save'
+      );
+
+      const costTx = await PointTransaction.findOne({
+        userId: 'race-cost-1',
+        type: 'CLAN_CREATE_COST',
+        referenceId: `clan-create-${created.clan.id}`
+      });
+      assert.ok(costTx);
+      assert.equal(costTx.amount, -CLAN_CREATE_YP_COST);
+
+      const tapTx = await PointTransaction.findOne({
+        userId: 'race-cost-1',
+        type: 'CLICK',
+        referenceId: 'race-cost-tap-1'
+      });
+      assert.ok(tapTx);
+      assert.equal(tapTx.amount, tapAmount);
+
+      // Ledger must reconcile with final balance (start + sum(tx amounts)).
+      const txs = await PointTransaction.find({ userId: 'race-cost-1' });
+      const ledgerSum = txs.reduce((s, t) => s + (Number(t.amount) || 0), 0);
+      assert.equal(after.points, startPoints + ledgerSum);
+    } finally {
+      PointTransaction.create = originalCreate;
+    }
+  });
 });
 
