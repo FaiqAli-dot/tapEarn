@@ -9,7 +9,8 @@ import { recordClanActivity } from './clanQuestService.js';
 import { clansEnabled } from './clanService.js';
 
 const MAX_TAPS_PER_REQUEST = 100;
-const MIN_TAP_INTERVAL_MS = 50;
+// Per-request (100) and per-minute (600) budgets are the enforced rate limits.
+// MIN_TAP_INTERVAL_MS was previously exported but never enforced — deleted (QA-FINDING-P3-MIN-TAP-INTERVAL).
 const MAX_TAPS_PER_MINUTE = 600;
 
 const recentTapTimestamps = new Map();
@@ -29,6 +30,14 @@ function pruneTapHistory(history, now) {
 }
 
 export function validateTapRate(telegramId, tapCount) {
+  if (!Number.isInteger(tapCount) || tapCount < 0) {
+    return {
+      ok: false,
+      error: 'Valid tap count is required',
+      allowedTaps: 0
+    };
+  }
+
   const now = Date.now();
   const history = getTapHistory(telegramId);
   pruneTapHistory(history, now);
@@ -121,7 +130,7 @@ export async function processSingleTap(telegramId) {
 }
 
 export async function processTapBatch(telegramId, requestedTapCount) {
-  if (requestedTapCount < 0) {
+  if (!Number.isInteger(requestedTapCount) || requestedTapCount < 0) {
     throw new Error('Invalid tap count');
   }
   if (requestedTapCount === 0) {
@@ -216,4 +225,4 @@ export function resetTapRateLimits() {
   recentTapTimestamps.clear();
 }
 
-export { MAX_TAPS_PER_REQUEST, MIN_TAP_INTERVAL_MS, MAX_TAPS_PER_MINUTE };
+export { MAX_TAPS_PER_REQUEST, MAX_TAPS_PER_MINUTE };
