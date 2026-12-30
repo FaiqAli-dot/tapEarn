@@ -240,7 +240,8 @@ describe('Stars renewals & duplicate subscription block', () => {
     });
 
     await createUser('stale-pending');
-    await Payment.create({
+    const staleCreatedAt = new Date(Date.now() - 2 * 60 * 60 * 1000);
+    await Payment.collection.insertOne({
       userId: 'stale-pending',
       externalPaymentId: 'stars-pending-stale',
       paymentKind: 'STARS_SUBSCRIPTION',
@@ -248,11 +249,15 @@ describe('Stars renewals & duplicate subscription block', () => {
       amount: 100,
       currency: 'XTR',
       starsAmount: 100,
-      isAutoRenewInvoice: true
+      isAutoRenewInvoice: true,
+      createdAt: staleCreatedAt,
+      updatedAt: staleCreatedAt
     });
     assert.equal(await hasActiveAutoRenewSubscription('stale-pending'), false);
     const okPending = await createStarsInvoice('stale-pending');
     assert.ok(okPending.paymentId);
+    const expiredStale = await Payment.findOne({ externalPaymentId: 'stars-pending-stale' });
+    assert.equal(expiredStale.status, 'EXPIRED');
 
     await createUser('expired-auto', {
       tonSubscriptionActive: false,
@@ -295,7 +300,7 @@ describe('Stars renewals & duplicate subscription block', () => {
     assert.ok(okRefunded.paymentId);
   });
 
-  it('allows manual non-recurring repurchase when auto-renew flag is off', async () => {
+  it('blocks manual repurchase while membership is still active (auto-renew off)', async () => {
     process.env.FEATURE_STARS_AUTO_RENEW = 'false';
     await createUser('man-1', {
       tonSubscriptionActive: true,
@@ -306,9 +311,28 @@ describe('Stars renewals & duplicate subscription block', () => {
       json: async () => ({ ok: true, result: 'https://t.me/$invoice-manual' })
     });
 
-    const created = await createStarsInvoice('man-1');
+    await assert.rejects(
+      () => createStarsInvoice('man-1'),
+      (err) => err.status === 409 && /already have an active membership/i.test(err.message)
+    );
+    assert.equal(await Payment.countDocuments({ userId: 'man-1' }), 0);
+  });
+
+  it('allows manual non-recurring repurchase after membership expiry', async () => {
+    process.env.FEATURE_STARS_AUTO_RENEW = 'false';
+    await createUser('man-expired', {
+      tonSubscriptionActive: true,
+      tonSubscriptionExpiresAt: new Date(Date.now() - 1000)
+    });
+
+    globalThis.fetch = async () => ({
+      json: async () => ({ ok: true, result: 'https://t.me/$invoice-manual-renew' })
+    });
+
+    const created = await createStarsInvoice('man-expired');
     assert.ok(created.paymentId);
     assert.equal(created.autoRenew, false);
+    assert.equal(created.reused, false);
   });
 });
 

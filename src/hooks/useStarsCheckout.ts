@@ -53,7 +53,7 @@ export function useStarsCheckout(onConfirmed: () => void | Promise<void>) {
       if (error?.status === 409) {
         showAlert(
           error?.message ||
-            'You already have an active auto-renewing membership. Cancel it in Telegram Stars settings or wait until it expires before starting a new one.'
+            'You already have an active membership. Wait until it expires before starting a new one.'
         )
         return
       }

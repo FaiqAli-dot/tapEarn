@@ -137,6 +137,24 @@ paymentSchema.index(
   }
 );
 
+/**
+ * At most one open Stars invoice per user.
+ * Additive / backward-compatible: only constrains STARS_SUBSCRIPTION + PENDING.
+ * Pre-existing duplicate PENDING rows for the same user must be expired/cleaned
+ * before this index can build in a populated environment.
+ */
+paymentSchema.index(
+  { userId: 1 },
+  {
+    name: 'stars_subscription_pending_per_user',
+    unique: true,
+    partialFilterExpression: {
+      paymentKind: 'STARS_SUBSCRIPTION',
+      status: 'PENDING'
+    }
+  }
+);
+
 paymentSchema.pre('save', function saveTimestamp(next) {
   this.updatedAt = new Date();
   next();

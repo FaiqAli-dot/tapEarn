@@ -219,14 +219,15 @@ describe('QA Stars subscriptions — duplicate active vs stale rows', () => {
     assert.equal(http.status, 409);
   });
 
-  it('allows invoice when only PENDING / expired / refunded auto-renew rows exist', async () => {
+  it('allows invoice when only stale PENDING / expired / refunded auto-renew rows exist', async () => {
     process.env.FEATURE_STARS_AUTO_RENEW = 'true';
     globalThis.fetch = async () => ({
       json: async () => ({ ok: true, result: 'https://t.me/$ok' })
     });
 
     await createUser('stale-p');
-    await Payment.create({
+    const staleAt = new Date(Date.now() - 2 * 60 * 60 * 1000);
+    await Payment.collection.insertOne({
       userId: 'stale-p',
       externalPaymentId: 'stars-pending',
       paymentKind: 'STARS_SUBSCRIPTION',
@@ -234,10 +235,13 @@ describe('QA Stars subscriptions — duplicate active vs stale rows', () => {
       amount: 100,
       currency: 'XTR',
       starsAmount: 100,
-      isAutoRenewInvoice: true
+      isAutoRenewInvoice: true,
+      createdAt: staleAt,
+      updatedAt: staleAt
     });
     assert.equal(await hasActiveAutoRenewSubscription('stale-p'), false);
     assert.ok((await createStarsInvoice('stale-p')).paymentId);
+    assert.equal((await Payment.findOne({ externalPaymentId: 'stars-pending' })).status, 'EXPIRED');
 
     await createUser('stale-e', {
       tonSubscriptionActive: false,
