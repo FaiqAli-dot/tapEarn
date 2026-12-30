@@ -13,6 +13,7 @@ import {
   Plus,
   Save,
   Swords,
+  Shield,
   Trash2,
   Video
 } from 'lucide-react'
@@ -23,9 +24,9 @@ import {
   type AdminReferralPayout,
   type AdminStarsRefund
 } from '../services/api'
-import type { AdminBossEvent } from '../types/game'
+import type { AdminBossEvent, AdminClanRow } from '../types/game'
 
-type Tab = 'ads' | 'videos' | 'payouts' | 'refunds' | 'bosses' | 'credentials'
+type Tab = 'ads' | 'videos' | 'payouts' | 'refunds' | 'bosses' | 'clans' | 'credentials'
 
 interface VideoCodeRow {
   _id?: string
@@ -72,6 +73,8 @@ const AdminPanelPage: React.FC = () => {
   const [payouts, setPayouts] = useState<AdminReferralPayout[]>([])
   const [refunds, setRefunds] = useState<AdminStarsRefund[]>([])
   const [bossEvents, setBossEvents] = useState<AdminBossEvent[]>([])
+  const [clans, setClans] = useState<AdminClanRow[]>([])
+  const [renameDrafts, setRenameDrafts] = useState<Record<string, string>>({})
   const [settleHashes, setSettleHashes] = useState<Record<string, string>>({})
   const [copiedWallet, setCopiedWallet] = useState<string | null>(null)
   const [editingAd, setEditingAd] = useState<Partial<AdminCampaign> | null>(null)
@@ -122,6 +125,11 @@ const AdminPanelPage: React.FC = () => {
     setBossEvents(list)
   }, [])
 
+  const refreshClans = useCallback(async () => {
+    const list = await apiService.adminListClans()
+    setClans(list)
+  }, [])
+
   const refreshRefunds = useCallback(async () => {
     const list = await apiService.adminListStarsRefunds()
     setRefunds(list)
@@ -162,13 +170,15 @@ const AdminPanelPage: React.FC = () => {
     refreshPayouts().catch(() => showBanner('err', 'Failed to load referral payouts'))
     refreshRefunds().catch(() => showBanner('err', 'Failed to load Stars refunds'))
     refreshBossEvents().catch(() => showBanner('err', 'Failed to load boss events'))
+    refreshClans().catch(() => showBanner('err', 'Failed to load clans'))
   }, [
     authed,
     refreshCampaigns,
     refreshVideos,
     refreshPayouts,
     refreshRefunds,
-    refreshBossEvents
+    refreshBossEvents,
+    refreshClans
   ])
 
   const handleCreateBoss = async () => {
@@ -544,6 +554,7 @@ const AdminPanelPage: React.FC = () => {
               { id: 'payouts' as Tab, label: 'Referral Payouts', icon: Coins },
               { id: 'refunds' as Tab, label: 'Stars Refunds', icon: EyeOff },
               { id: 'bosses' as Tab, label: 'Boss Events', icon: Swords },
+              { id: 'clans' as Tab, label: 'Clans', icon: Shield },
               { id: 'credentials' as Tab, label: 'Credentials', icon: KeyRound }
             ] as const
           ).map(({ id, label, icon: Icon }) => (
@@ -1265,6 +1276,105 @@ const AdminPanelPage: React.FC = () => {
                           Settle
                         </button>
                       )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
+
+        {tab === 'clans' && (
+          <section>
+            <div className="flex items-center justify-between mb-4 gap-3">
+              <div>
+                <h2 className="font-yorza-body text-lg font-semibold">Clan moderation</h2>
+                <p className="text-xs text-white/40 mt-1">
+                  Rename or disband clans. Actions are audited with actor and timestamp.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  refreshClans().catch(() => showBanner('err', 'Failed to refresh clans'))
+                }
+                className="px-3 py-2 text-sm border border-white/15 text-white/70 hover:border-yorza-cyan/50"
+              >
+                Refresh
+              </button>
+            </div>
+            {clans.length === 0 ? (
+              <p className="text-sm text-white/40">No active clans.</p>
+            ) : (
+              <div className="space-y-3">
+                {clans.map((c) => (
+                  <div key={c.id} className="yorza-panel p-4 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <p className="font-medium">
+                          [{c.tag}] {c.name}
+                        </p>
+                        <p className="text-xs text-white/40">
+                          {c.memberCount}/{c.memberCap} members · {c.joinMode}
+                        </p>
+                      </div>
+                      <span className="text-[10px] uppercase tracking-wider text-white/40">
+                        {c.status}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap gap-2 items-center">
+                      <input
+                        className="yorza-input flex-1 min-w-[140px]"
+                        placeholder="New name"
+                        value={renameDrafts[c.id] ?? ''}
+                        onChange={(e) =>
+                          setRenameDrafts((prev) => ({ ...prev, [c.id]: e.target.value }))
+                        }
+                      />
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={async () => {
+                          const name = (renameDrafts[c.id] || '').trim()
+                          if (!name) {
+                            showBanner('err', 'Enter a new name')
+                            return
+                          }
+                          setBusy(true)
+                          try {
+                            await apiService.adminRenameClan(c.id, name)
+                            showBanner('ok', 'Clan renamed')
+                            await refreshClans()
+                          } catch (err: any) {
+                            showBanner('err', err?.message || 'Rename failed')
+                          } finally {
+                            setBusy(false)
+                          }
+                        }}
+                        className="px-3 py-1.5 text-xs border border-yorza-cyan/40 text-yorza-cyan"
+                      >
+                        Rename
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={async () => {
+                          if (!window.confirm(`Disband [${c.tag}] ${c.name}?`)) return
+                          setBusy(true)
+                          try {
+                            await apiService.adminDisbandClan(c.id, 'Admin panel disband')
+                            showBanner('ok', 'Clan disbanded')
+                            await refreshClans()
+                          } catch (err: any) {
+                            showBanner('err', err?.message || 'Disband failed')
+                          } finally {
+                            setBusy(false)
+                          }
+                        }}
+                        className="px-3 py-1.5 text-xs border border-red-400/40 text-red-300"
+                      >
+                        Disband
+                      </button>
                     </div>
                   </div>
                 ))}

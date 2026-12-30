@@ -11,7 +11,7 @@ function parseBool(raw, defaultValue) {
   return defaultValue;
 }
 
-/** Defaults match backend/env.example Phase 0 / Phase 1 / Phase 2 sections. */
+/** Defaults match backend/env.example Phase 0 / Phase 1 / Phase 2 / Phase 3 sections. */
 export const FEATURE_FLAG_DEFAULTS = {
   FEATURE_STARS_AUTO_RENEW: false,
   FEATURE_STARS_REFUND: true,
@@ -19,7 +19,8 @@ export const FEATURE_FLAG_DEFAULTS = {
   FEATURE_REFERRAL_VELOCITY_LIMIT: true,
   FEATURE_DISABLE_VIDEO_EARN: true,
   FEATURE_WEEKLY_LEAGUES: true,
-  FEATURE_BOSS_EVENTS: true
+  FEATURE_BOSS_EVENTS: true,
+  FEATURE_CLANS: true
 };
 
 export function isFeatureEnabled(name) {

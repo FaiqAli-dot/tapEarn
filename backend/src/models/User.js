@@ -122,6 +122,12 @@ const userSchema = new mongoose.Schema({
   /** Cosmetic rewards from seasons (optional arrays; safe defaults). */
   earnedBadges: { type: [String], default: [] },
   earnedFrames: { type: [String], default: [] },
+
+  /**
+   * Phase 3 clans: after leaving/being kicked, block re-join/create until this time.
+   * Optional — safe default null for users who never left a clan.
+   */
+  clanLeaveCooldownUntil: { type: Date, default: null },
   
   // Timestamps
   lastDailyReward: Date,

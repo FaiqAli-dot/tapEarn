@@ -11,6 +11,7 @@ import tonProofRoutes from './routes/tonProofRoutes.js';
 import publicRoutes from './routes/publicRoutes.js';
 import leagueRoutes from './routes/leagueRoutes.js';
 import bossRoutes from './routes/bossRoutes.js';
+import clanRoutes from './routes/clanRoutes.js';
 import { requireAuth } from './middleware/auth.js';
 import { requireAdmin } from './middleware/adminAuth.js';
 import { generalRateLimiter } from './middleware/rateLimiter.js';
@@ -73,6 +74,7 @@ export function createApp() {
   app.use('/api/public', publicRoutes);
   app.use('/api/leagues', leagueRoutes);
   app.use('/api/boss', bossRoutes);
+  app.use('/api/clans', clanRoutes);
 
   app.get('/health', (req, res) => {
     res.status(200).json({

@@ -1,9 +1,14 @@
 import type {
   AdminBossEvent,
+  AdminClanRow,
   BossCompactState,
   BossLeaderboardData,
   Campaign,
   CampaignType,
+  ClanJoinMode,
+  ClanLeaderboardEntry,
+  ClanQuestView,
+  ClanSummary,
   EngagementData,
   LeaderboardEntry,
   LeaderboardMyRank,
@@ -763,6 +768,183 @@ class ApiService {
     const result = await this.request(
       `/admin-panel/stars-refunds/${encodeURIComponent(paymentId)}/approve`,
       { method: 'POST', body: JSON.stringify({}) },
+      'admin-panel'
+    );
+    return result.data;
+  }
+
+  async getMyClan(): Promise<{
+    enabled?: boolean
+    feature?: string
+    clan: ClanSummary | null
+    membership: { role: string; joinedAt: string } | null
+  }> {
+    try {
+      const result = await this.request('/clans/me');
+      return result.data;
+    } catch (error: any) {
+      if (error?.status === 503) {
+        return { enabled: false, feature: 'FEATURE_CLANS', clan: null, membership: null };
+      }
+      throw error;
+    }
+  }
+
+  async browseClans(q = '', limit = 20): Promise<ClanSummary[]> {
+    const params = new URLSearchParams();
+    if (q) params.set('q', q);
+    params.set('limit', String(limit));
+    const result = await this.request(`/clans?${params.toString()}`);
+    return result.data;
+  }
+
+  async getClanLeaderboard(limit = 20): Promise<{
+    seasonKey: string | null
+    entries: ClanLeaderboardEntry[]
+  }> {
+    const result = await this.request(
+      `/clans/leaderboard?limit=${encodeURIComponent(String(limit))}`
+    );
+    return result.data;
+  }
+
+  async createClan(payload: {
+    name: string
+    tag: string
+    description?: string
+    joinMode?: ClanJoinMode
+    emblem?: string
+    colorId?: string
+  }): Promise<{ clan: ClanSummary; creationCost: number; points: number | null }> {
+    const result = await this.request('/clans', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+    return result.data;
+  }
+
+  async getClan(id: string): Promise<ClanSummary> {
+    const result = await this.request(`/clans/${encodeURIComponent(id)}`);
+    return result.data;
+  }
+
+  async joinClan(inviteCode: string): Promise<ClanSummary> {
+    const result = await this.request('/clans/join', {
+      method: 'POST',
+      body: JSON.stringify({ inviteCode }),
+    });
+    return result.data;
+  }
+
+  async applyToClan(id: string, message = ''): Promise<{ id: string; status: string }> {
+    const result = await this.request(`/clans/${encodeURIComponent(id)}/apply`, {
+      method: 'POST',
+      body: JSON.stringify({ message }),
+    });
+    return result.data;
+  }
+
+  async leaveClan(): Promise<{
+    left: boolean
+    cooldownUntil: string
+    disbanded: boolean
+    leadershipTransferred: boolean
+  }> {
+    const result = await this.request('/clans/leave', {
+      method: 'POST',
+      body: JSON.stringify({}),
+    });
+    return result.data;
+  }
+
+  async kickClanMember(clanId: string, memberKey: string) {
+    return this.request(
+      `/clans/${encodeURIComponent(clanId)}/kick/${encodeURIComponent(memberKey)}`,
+      { method: 'POST', body: JSON.stringify({}) }
+    );
+  }
+
+  async promoteClanMember(clanId: string, memberKey: string) {
+    return this.request(
+      `/clans/${encodeURIComponent(clanId)}/promote/${encodeURIComponent(memberKey)}`,
+      { method: 'POST', body: JSON.stringify({}) }
+    );
+  }
+
+  async demoteClanMember(clanId: string, memberKey: string) {
+    return this.request(
+      `/clans/${encodeURIComponent(clanId)}/demote/${encodeURIComponent(memberKey)}`,
+      { method: 'POST', body: JSON.stringify({}) }
+    );
+  }
+
+  async transferClanLeadership(clanId: string, memberKey: string) {
+    return this.request(
+      `/clans/${encodeURIComponent(clanId)}/transfer/${encodeURIComponent(memberKey)}`,
+      { method: 'POST', body: JSON.stringify({}) }
+    );
+  }
+
+  async getClanQuests(clanId: string): Promise<{ weekKey: string; quests: ClanQuestView[] }> {
+    const result = await this.request(`/clans/${encodeURIComponent(clanId)}/quests`);
+    return result.data;
+  }
+
+  async claimClanQuest(clanId: string, questId: string) {
+    const result = await this.request(
+      `/clans/${encodeURIComponent(clanId)}/quests/${encodeURIComponent(questId)}/claim`,
+      { method: 'POST', body: JSON.stringify({}) }
+    );
+    return result.data;
+  }
+
+  async reportClan(clanId: string, reason: string, detail = '') {
+    const result = await this.request(`/clans/${encodeURIComponent(clanId)}/report`, {
+      method: 'POST',
+      body: JSON.stringify({ reason, detail }),
+    });
+    return result.data;
+  }
+
+  async listClanApplications(clanId: string): Promise<
+    Array<{ id: string; displayName: string; message: string; createdAt: string }>
+  > {
+    const result = await this.request(
+      `/clans/${encodeURIComponent(clanId)}/applications`
+    );
+    return result.data;
+  }
+
+  async reviewClanApplication(
+    clanId: string,
+    applicationId: string,
+    decision: 'approve' | 'reject'
+  ) {
+    const result = await this.request(
+      `/clans/${encodeURIComponent(clanId)}/applications/${encodeURIComponent(applicationId)}/review`,
+      { method: 'POST', body: JSON.stringify({ decision }) }
+    );
+    return result.data;
+  }
+
+  async adminListClans(): Promise<AdminClanRow[]> {
+    const result = await this.request('/admin-panel/clans', {}, 'admin-panel');
+    return result.data;
+  }
+
+  async adminRenameClan(id: string, name: string): Promise<AdminClanRow> {
+    const result = await this.request(
+      `/admin-panel/clans/${encodeURIComponent(id)}/rename`,
+      { method: 'POST', body: JSON.stringify({ name }) },
+      'admin-panel'
+    );
+    return result.data;
+  }
+
+  async adminDisbandClan(id: string, reason = ''): Promise<{ id: string; status: string }> {
+    const result = await this.request(
+      `/admin-panel/clans/${encodeURIComponent(id)}/disband`,
+      { method: 'POST', body: JSON.stringify({ reason }) },
       'admin-panel'
     );
     return result.data;

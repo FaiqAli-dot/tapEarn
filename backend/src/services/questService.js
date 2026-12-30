@@ -5,6 +5,8 @@ import { awardPoints } from './pointsService.js';
 import { awardXp } from './xpService.js';
 import { recordStreakActivity } from './streakService.js';
 import { generateDailyQuests as buildDailyQuests, ALL_PRIMARY_BONUS } from '../constants/quests.js';
+import { recordClanActivity } from './clanQuestService.js';
+import { clansEnabled } from './clanService.js';
 
 export const QUEST_TYPES = [
   'CLICK_COUNT',
@@ -252,6 +254,11 @@ export async function claimQuest(userId, questId) {
   });
 
   await recordStreakActivity(userId, 'quest');
+  if (clansEnabled()) {
+    void recordClanActivity(userId, { questsCompleted: 1 }).catch((err) => {
+      console.error('Clan quest activity failed:', err?.message || err);
+    });
+  }
 
   const refreshed = await User.findOne({ telegramId: userId });
   syncQuestProgress(refreshed);
